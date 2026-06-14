@@ -1,0 +1,133 @@
+/* ============================================================
+   Tabbit — Design Tokens
+   The single source of truth for the look of every UI surface.
+   Import this at the top of popup.css, options.css, etc.
+
+   NOTE: In production, self-host Geist instead of this remote
+   @import (see PLAN.md -> Notes). Fine for development.
+   ============================================================ */
+
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap');
+
+:root {
+  /* Tell the browser this is a dark UI: native form controls, the date
+     picker, and scrollbars all render dark instead of light. */
+  color-scheme: dark;
+
+  /* --- Surfaces (near-black, layered) --- */
+  --bg-base:     #0D0D0D;   /* app background */
+  --bg-surface:  #161618;   /* raised sections */
+  --bg-card:     #1E1E22;   /* cards, inputs, badges */
+  --bg-hover:    #2A2A30;   /* hover state */
+
+  /* --- Borders (hairline) --- */
+  --border:        #1E1E22; /* default divider */
+  --border-strong: #2A2A30; /* emphasis / hover */
+
+  /* --- Text --- */
+  --text-primary:   #E8E8EA;
+  --text-secondary: #9B9BA5;
+  --text-tertiary:  #6B6B75;
+  --text-faint:     #4A4A52;
+
+  /* --- Accent (indigo) --- */
+  --accent:      #6366F1;
+  --accent-dim:  #4F52D6;
+  --accent-soft: #6366F133;  /* 20% alpha — focus rings, selected-row tint */
+  --on-accent:   #FFFFFF;   /* text/icons placed on the accent */
+
+  /* --- Semantic status --- */
+  --success: #4ECB8D;
+  --warning: #F0A05E;
+  --danger:  #E55B5B;
+
+  /* --- Tab group colors --- */
+  --group-blue:   #3B82F6;
+  --group-red:    #EF4444;
+  --group-yellow: #F59E0B;
+  --group-green:  #10B981;
+  --group-pink:   #EC4899;
+  --group-purple: #8B5CF6;
+
+  /* --- Typography --- */
+  --font-ui:   'Geist', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* --- Radii (soft rounded) --- */
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  /* --- Spacing scale --- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+}
+
+/* A small reset most UI surfaces will want. */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: var(--font-ui);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Utility: anything that displays data (numbers/dates/urls) uses mono. */
+.mono { font-family: var(--font-mono); }
+
+/* Dark, slim scrollbars to match the theme. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--bg-hover);
+  border-radius: 5px;
+  border: 2px solid var(--bg-base);
+}
+::-webkit-scrollbar-thumb:hover { background: #3A3A42; }
+
+/* Make the native date picker's calendar icon visible on dark surfaces. */
+input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.7);
+  cursor: pointer;
+}
+
+/* ============================================================
+   Custom checkbox — rounded square, fills with accent when checked.
+   Apply by adding class `check` to an <input type="checkbox">.
+   ============================================================ */
+input[type="checkbox"].check {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px; height: 16px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-card);
+  cursor: pointer;
+  position: relative;
+  flex: none;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+input[type="checkbox"].check:hover { border-color: var(--accent-dim); }
+input[type="checkbox"].check:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+input[type="checkbox"].check:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+input[type="checkbox"].check:checked::after {
+  content: "";
+  position: absolute;
+  left: 4px; top: 0px;
+  width: 5px; height: 10px;
+  border: solid var(--on-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
