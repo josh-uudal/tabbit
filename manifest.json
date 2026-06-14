@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Tabbit",
+  "version": "0.4.0",
+  "description": "Save tab groups with deadlines, smart reminders, and previews.",
+
+  "permissions": [
+    "tabs",
+    "alarms",
+    "storage",
+    "notifications"
+  ],
+
+  "host_permissions": [
+    "<all_urls>"
+  ],
+
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+
+  "action": {
+    "default_title": "Tabbit",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

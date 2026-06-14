@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="modal.css" />
+</head>
+<body>
+  <div class="modal" role="dialog" aria-labelledby="m-title">
+    <header class="modal-head">
+      <div class="modal-title-wrap">
+        <span id="m-color" class="group-color"></span>
+        <h2 id="m-title" class="modal-title">Group</h2>
+        <span id="m-tabs-badge" class="group-badge mono"></span>
+      </div>
+      <button class="btn-icon" id="close-btn" title="Close (Ctrl/Cmd+W)">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+
+    <!-- Three columns: Edit | Tabs | Detail of selected tab -->
+    <div class="modal-body">
+      <!-- LEFT: tabbed panel (Edit / Info / Add) -->
+      <aside class="col col-left">
+        <div class="ltabs" role="tablist">
+          <button class="ltab" data-tab="edit" role="tab" aria-selected="false">Edit</button>
+          <button class="ltab is-active" data-tab="info" role="tab" aria-selected="true">Info</button>
+        </div>
+
+        <!-- Panel: Edit -->
+        <div class="ltab-panel" data-panel="edit" role="tabpanel" hidden>
+          <label class="field">
+            <span class="field-label">Name</span>
+            <input type="text" id="m-name" autocomplete="off" />
+          </label>
+          <div class="field">
+            <span class="field-label">Color</span>
+            <div id="m-colors" class="swatches"></div>
+          </div>
+          <label class="field">
+            <span class="field-label">Deadline <span class="optional">(optional)</span></span>
+            <input type="datetime-local" id="m-deadline" class="mono" />
+          </label>
+          <div class="field">
+            <span class="field-label">Reminders</span>
+            <div class="stepper" id="m-count-stepper">
+              <button type="button" class="stepper-btn" id="m-count-dec" aria-label="Fewer reminders">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14"/></svg>
+              </button>
+              <input type="text" id="m-count" class="stepper-val mono" inputmode="numeric" readonly aria-live="polite" />
+              <button type="button" class="stepper-btn" id="m-count-inc" aria-label="More reminders">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="field">
+            <span class="field-label">Mode <span class="hint" title="Hover each mode for details">?</span></span>
+            <div class="toggle toggle-modes" id="m-mode"></div>
+          </div>
+          <div class="field">
+            <span class="field-label">Tags <span class="optional">(optional)</span></span>
+            <div class="tag-edit" id="m-tags-edit">
+              <div class="tag-chips" id="m-tags"></div>
+              <input type="text" id="m-tag-input" class="tag-input" placeholder="Add a tag…" autocomplete="off" />
+            </div>
+          </div>
+          <button id="m-save-edits" class="btn-primary m-save-btn">Save changes</button>
+
+          <div class="panel-divider"></div>
+          <span class="subsection-label">Group controls</span>
+          <div class="controls-row">
+            <button id="m-pin-toggle" class="control-btn">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>
+              <span id="m-pin-label">Pin group</span>
+            </button>
+            <button id="m-mark-all" class="control-btn">Mark all done</button>
+          </div>
+          <label class="field" style="margin-bottom: 0;">
+            <span class="field-label">Sort tabs</span>
+            <select id="m-sort" class="select">
+              <option value="manual">Manual order</option>
+              <option value="added-desc">Newest first</option>
+              <option value="added-asc">Oldest first</option>
+              <option value="title">Title (A–Z)</option>
+              <option value="host">Host (A–Z)</option>
+            </select>
+          </label>
+        </div>
+
+        <!-- Panel: Info -->
+        <div class="ltab-panel is-active" data-panel="info" role="tabpanel">
+          <span class="subsection-label">Reminder schedule</span>
+          <div id="m-schedule" class="schedule"></div>
+          <div class="panel-divider"></div>
+          <span class="subsection-label">Stats</span>
+          <dl class="stats" id="m-stats"></dl>
+        </div>
+
+      </aside>
+
+      <!-- MIDDLE: Tabs list (selectable) -->
+      <main class="col col-mid">
+        <h3 class="col-title">
+          <span>Tabs</span>
+          <span class="col-title-right">
+            <span id="m-tabs-count" class="mono"></span>
+            <button type="button" id="m-add-toggle" class="col-add-btn" title="Add a tab" aria-label="Add a tab">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          </span>
+        </h3>
+        <div class="quickadd" id="m-add-row" hidden>
+          <input type="url" id="m-add-url" placeholder="https://…" class="mono" />
+          <button id="m-add-btn" class="btn-primary">Add</button>
+        </div>
+        <div class="tabs-search">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+          <input type="text" id="m-search" placeholder="Filter by title, host, or URL…" autocomplete="off" />
+          <button type="button" id="m-search-clear" class="tabs-search-clear" title="Clear" hidden>
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div id="m-dupes" class="dupe-banner" hidden></div>
+        <div id="m-tabs" class="tabs-stack"></div>
+      </main>
+
+      <!-- RIGHT: Selected tab detail pane -->
+      <aside class="col col-right">
+        <div id="m-detail" class="detail-pane">
+          <div class="detail-empty" id="m-detail-empty">
+            <div class="empty-icon">
+              <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/>
+              </svg>
+            </div>
+            <p>Select a tab to see its preview, notes, and details.</p>
+          </div>
+          <div class="detail-content" id="m-detail-content" hidden></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Sticky bottom dock: progress bars + group-level actions -->
+  <footer class="dock">
+    <div class="dock-inner">
+      <div class="dock-progress">
+        <div class="dock-bar-block">
+          <div class="dock-bar-head">
+            <span class="bar-label">Progress</span>
+            <span id="m-progress-text" class="mono"></span>
+          </div>
+          <div class="m-bar"><div id="m-bar-fill" class="m-bar-fill"></div></div>
+        </div>
+        <div class="dock-bar-block">
+          <div class="dock-bar-head">
+            <span id="m-time-label" class="bar-label">Time left</span>
+            <span id="m-time-text" class="mono"></span>
+          </div>
+          <div class="m-bar m-bar-time"><div id="m-time-fill" class="m-bar-fill"></div></div>
+        </div>
+      </div>
+      <div class="dock-actions">
+        <button id="m-open-all" class="btn-openall">Open all</button>
+        <button id="m-delete" class="btn-delete">Delete group</button>
+      </div>
+    </div>
+  </footer>
+
+  <div id="m-toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="modal.js"></script>
+</body>
+</html>

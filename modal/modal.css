@@ -1,0 +1,752 @@
+/* Group-detail page — 3-column kanban (Edit / Tabs / Detail) with a sticky
+   bottom dock for progress + group actions. */
+@import url("../config/tokens.css");
+
+html, body {
+  margin: 0; padding: 0;
+  height: 100%;
+  background: var(--bg-base);
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+}
+
+/* Body is a full-height flex column: the modal grows to fill, the dock sits
+   flush at the bottom. This keeps the dock anchored without magic-number
+   heights or a dead gap above it. */
+body { min-height: 100vh; display: flex; flex-direction: column; }
+
+.modal {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-3) var(--space-4) 0;
+  box-sizing: border-box;
+}
+
+/* --- Head --- */
+.modal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-bottom: var(--space-4);
+  margin-bottom: var(--space-4);
+  border-bottom: 0.5px solid var(--border);
+}
+.modal-title-wrap { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.group-color { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.modal-title {
+  margin: 0; font-size: 18px; font-weight: 500; color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.group-badge {
+  font-size: 11px; color: var(--text-tertiary); background: var(--bg-card);
+  padding: 3px 9px; border-radius: var(--radius-sm); flex: none;
+}
+.btn-icon {
+  display: flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px;
+  background: var(--bg-card); border: none; border-radius: var(--radius-sm);
+  color: var(--text-secondary); cursor: pointer;
+}
+.btn-icon:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+/* --- 3-column body --- */
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr) 420px;
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: stretch;
+  margin-bottom: var(--space-3);
+}
+.col {
+  background: var(--bg-surface);
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+/* Left column is now a tabbed surface panel (uses the shared .col chrome). */
+.col-left {
+  display: flex;
+  flex-direction: column;
+}
+.col-title {
+  margin: 0 0 var(--space-3);
+  font-weight: 500; font-size: 11px;
+  color: var(--text-tertiary);
+  letter-spacing: 0.06em; text-transform: uppercase;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-2);
+}
+.col-title > span:first-child { flex: none; }
+.col-title #m-tabs-count { font-size: 11px; color: var(--text-faint); }
+
+/* --- LEFT: cards --- */
+.card {
+  background: var(--bg-surface);
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+}
+.card-title {
+  margin: 0 0 var(--space-3);
+  font-weight: 500; font-size: 11px;
+  color: var(--text-tertiary);
+  letter-spacing: 0.06em; text-transform: uppercase;
+}
+
+/* Left-column tabs (Edit / Info / Add) — a segmented control over the panels. */
+.ltabs {
+  display: flex; gap: 3px;
+  background: var(--bg-card); border-radius: var(--radius-md);
+  padding: 3px; margin-bottom: var(--space-5);
+}
+.ltab {
+  flex: 1;
+  font-family: var(--font-ui); font-size: 12px; color: var(--text-tertiary);
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  padding: 8px 6px; cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+.ltab:hover { color: var(--text-secondary); }
+.ltab.is-active {
+  color: var(--text-primary); background: var(--bg-surface); font-weight: 500;
+}
+.ltab-panel { display: none; }
+.ltab-panel.is-active { display: block; }
+
+.subsection-label {
+  display: block;
+  font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-tertiary); margin-bottom: var(--space-4);
+}
+.panel-divider { height: 0.5px; background: var(--border); margin: var(--space-5) 0; }
+
+.field { display: block; margin-bottom: var(--space-4); }
+.field-row { display: flex; gap: var(--space-3); margin-bottom: var(--space-4); }
+.field-row .field { flex: 1; margin-bottom: 0; }
+.field-narrow { flex: 0 0 76px !important; }
+.field-label {
+  display: flex; align-items: center; gap: 4px;
+  font-size: 12px; color: var(--text-secondary); margin-bottom: 6px;
+}
+.optional { color: var(--text-faint); }
+.hint {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 14px; height: 14px;
+  font-size: 10px; font-weight: 600;
+  background: var(--bg-card); color: var(--text-tertiary);
+  border-radius: 50%; cursor: help;
+}
+
+input[type="text"], input[type="number"], input[type="datetime-local"] {
+  width: 100%; box-sizing: border-box;
+  font-family: var(--font-ui); font-size: 13px; color: var(--text-primary);
+  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-md); padding: 9px 11px;
+}
+input.mono { font-family: var(--font-mono); }
+input:focus { outline: none; border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
+input::placeholder { color: var(--text-faint); }
+
+/* Custom number stepper — themed replacement for the native spin buttons,
+   which render light-on-dark and break the look. */
+.stepper {
+  display: inline-flex; align-items: stretch;
+  background: var(--bg-card);
+  border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.stepper-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 34px; padding: 0;
+  background: transparent; border: none;
+  color: var(--text-secondary); cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.stepper-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.stepper-btn:active:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.stepper-btn:disabled { color: var(--text-faint); cursor: not-allowed; }
+.stepper-val {
+  width: 40px; box-sizing: border-box;
+  text-align: center; font-size: 13px; color: var(--text-primary);
+  background: transparent; border: none;
+  border-left: 0.5px solid var(--border); border-right: 0.5px solid var(--border);
+  padding: 9px 0; cursor: default;
+}
+.stepper-val:focus { outline: none; box-shadow: none; }
+.stepper:focus-within { border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+.swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+.swatch {
+  width: 24px; height: 24px; border-radius: var(--radius-sm);
+  cursor: pointer; border: 2px solid transparent;
+}
+.swatch.is-active { border-color: var(--text-primary); }
+
+.toggle { display: flex; gap: 4px; }
+.toggle-opt {
+  flex: 1;
+  font-family: var(--font-ui); font-size: 11px; color: var(--text-tertiary);
+  background: var(--bg-card); border: 0.5px solid var(--border);
+  border-radius: var(--radius-sm); padding: 7px 4px; cursor: pointer;
+  white-space: nowrap; min-width: 0;
+}
+.toggle-opt.is-active {
+  color: var(--on-accent); background: var(--accent);
+  border-color: var(--accent); font-weight: 500;
+}
+
+/* Mode picker: stack the options so long labels (e.g. "Procrastinator")
+   always have room and never clip against the narrow left column. */
+.toggle-modes { flex-direction: column; gap: 4px; }
+.toggle-modes .toggle-opt {
+  display: flex; align-items: center; gap: 8px;
+  text-align: left; padding: 9px 11px; font-size: 12px;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.toggle-modes .toggle-opt::before {
+  content: ""; flex: none;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--text-faint);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.toggle-modes .toggle-opt.is-active::before {
+  background: var(--on-accent); box-shadow: none;
+}
+
+/* Tag editor: chips + an inline add input, all inside one input-like box. */
+.tag-edit {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-md); padding: 6px 8px;
+}
+.tag-edit:focus-within { border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tag-chips { display: contents; }
+.tag-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: var(--accent-soft); color: var(--text-primary);
+  border: 0.5px solid var(--accent-dim);
+  border-radius: var(--radius-sm); padding: 2px 4px 2px 8px;
+  font-size: 11px; white-space: nowrap;
+}
+.tag-chip-x {
+  display: flex; align-items: center; justify-content: center;
+  width: 15px; height: 15px; padding: 0;
+  background: transparent; border: none; border-radius: 3px;
+  color: var(--text-tertiary); cursor: pointer;
+}
+.tag-chip-x:hover { color: var(--text-primary); background: var(--bg-hover); }
+.tag-input {
+  flex: 1; min-width: 70px;
+  background: transparent !important; border: none !important; box-shadow: none !important;
+  padding: 2px 0 !important; font-size: 12px; color: var(--text-primary);
+}
+.tag-input:focus { outline: none; }
+
+.m-save-btn {
+  width: 100%; border: none;
+  background: var(--accent); color: var(--on-accent);
+  font-family: var(--font-ui); font-size: 13px; font-weight: 500;
+  padding: 10px; border-radius: var(--radius-md); cursor: pointer;
+  margin-top: var(--space-2);
+}
+.m-save-btn:hover { background: var(--accent-dim); }
+
+/* Sub-card: reminder schedule preview */
+.schedule { position: relative; }
+.schedule-empty {
+  font-size: 11px; color: var(--text-faint);
+  padding: var(--space-2) 0;
+}
+/* Calendar view: a compact month-grid from today through the deadline, with
+   reminder days dotted and the deadline day highlighted. */
+.cal { margin: 4px 0 var(--space-2); }
+.cal-month {
+  font-size: 11px; font-weight: 500; color: var(--text-secondary);
+  margin-bottom: 6px; text-align: center;
+}
+.cal-grid {
+  display: grid; grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.cal-dow {
+  font-size: 9px; color: var(--text-faint);
+  text-align: center; padding-bottom: 2px;
+  text-transform: uppercase; letter-spacing: 0.04em;
+}
+.cal-day {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-mono); font-size: 10.5px;
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  border: 0.5px solid transparent;
+  border-radius: var(--radius-sm);
+}
+.cal-day.is-blank { background: transparent; }
+.cal-day.is-past { color: var(--text-faint); background: transparent; }
+.cal-day.is-today {
+  border-color: var(--border-strong); color: var(--text-primary); font-weight: 500;
+}
+/* A day that fires a reminder: accent dot beneath the number. */
+.cal-day.is-reminder::after {
+  content: ""; position: absolute; bottom: 3px; left: 50%;
+  width: 4px; height: 4px; border-radius: 50%;
+  background: var(--accent); transform: translateX(-50%);
+}
+.cal-day.is-deadline {
+  background: var(--accent); color: var(--on-accent); font-weight: 600;
+  border-color: var(--accent);
+}
+.cal-day.is-deadline.is-reminder::after { background: var(--on-accent); }
+
+/* Exact reminder times, listed under the calendar. */
+.schedule-list {
+  list-style: none; margin: var(--space-4) 0 0; padding: 0;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.schedule-item {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: 5px 6px; border-radius: var(--radius-sm); font-size: 11.5px;
+}
+.schedule-item:hover { background: var(--bg-card); }
+.schedule-item-n {
+  display: flex; align-items: center; justify-content: center;
+  width: 17px; height: 17px; flex: none; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent);
+  font-size: 10px; font-family: var(--font-mono);
+}
+.schedule-item-when { flex: 1; color: var(--text-primary); }
+.schedule-item-rel { color: var(--text-faint); font-size: 10.5px; }
+.schedule-item.is-deadline .schedule-item-n { background: var(--accent); color: var(--on-accent); }
+.schedule-item.is-deadline .schedule-item-rel {
+  color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.04em;
+}
+
+.schedule-meta {
+  display: flex; justify-content: space-between;
+  font-size: 10.5px; color: var(--text-tertiary);
+  margin-top: var(--space-3);
+}
+
+/* Sub-card: stats */
+.stats {
+  display: grid; grid-template-columns: auto 1fr;
+  gap: 4px var(--space-3);
+  margin: 0;
+  font-size: 11px;
+}
+.stats dt { color: var(--text-tertiary); }
+.stats dd { color: var(--text-primary); font-family: var(--font-mono); margin: 0; }
+
+/* Sub-card: controls */
+.controls-row {
+  display: flex; gap: 6px;
+  margin-bottom: var(--space-3);
+}
+.control-btn {
+  flex: 1;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  font-family: var(--font-ui); font-size: 11px; color: var(--text-secondary);
+  background: var(--bg-card); border: 0.5px solid var(--border);
+  border-radius: var(--radius-sm); padding: 7px 6px; cursor: pointer;
+  white-space: nowrap;
+}
+.control-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
+.control-btn.is-active { color: var(--accent); border-color: var(--accent); }
+
+.select {
+  width: 100%; box-sizing: border-box;
+  font-family: var(--font-ui); font-size: 12px; color: var(--text-primary);
+  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-md); padding: 7px 10px;
+  appearance: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236B6B75' stroke-width='2' stroke-linecap='round'><path d='M6 9l6 6 6-6'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 14px;
+  padding-right: 28px;
+}
+.select:focus { outline: none; border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* Sub-card: quick add */
+.quickadd { display: flex; gap: 6px; margin-bottom: var(--space-2); }
+.quickadd input { flex: 1; min-width: 0; }
+.quickadd .btn-primary {
+  border: none; background: var(--accent); color: var(--on-accent);
+  font-family: var(--font-ui); font-size: 12px; font-weight: 500;
+  padding: 0 12px; border-radius: var(--radius-md); cursor: pointer;
+  white-space: nowrap;
+}
+.quickadd .btn-primary:hover { background: var(--accent-dim); }
+.quickadd .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+.quickadd-hint { font-size: 10.5px; color: var(--text-faint); line-height: 1.4; margin: 0; }
+
+/* --- MIDDLE: Tabs list --- */
+.col-title-right { display: flex; align-items: center; gap: var(--space-2); }
+.col-add-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0;
+  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-sm); color: var(--text-secondary); cursor: pointer;
+}
+.col-add-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.col-add-btn.is-active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+/* Inline add-tab row, revealed by the "+" button. Its class is display:flex,
+   which would otherwise beat the [hidden] attribute. */
+#m-add-row { margin-bottom: var(--space-3); }
+.quickadd[hidden] { display: none; }
+
+/* Collapsible In-progress / Done sections. */
+.tab-section { display: flex; flex-direction: column; }
+.tab-section-head {
+  display: flex; align-items: center; gap: 7px; width: 100%;
+  background: transparent; border: none; cursor: pointer;
+  padding: 2px 2px var(--space-3); color: var(--text-tertiary);
+}
+.tab-section-head:hover { color: var(--text-secondary); }
+.tab-section-chevron { transition: transform 0.15s ease; flex: none; }
+.tab-section.is-collapsed .tab-section-chevron { transform: rotate(-90deg); }
+.tab-section-label { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+.tab-section-count {
+  margin-left: auto; font-size: 11px; color: var(--text-faint);
+  background: var(--bg-card); border-radius: 999px; padding: 1px 8px;
+}
+.tab-section-body { display: flex; flex-direction: column; gap: var(--space-3); }
+.tab-section.is-collapsed .tab-section-body { display: none; }
+
+.tabs-search {
+  display: flex; align-items: center; gap: 7px;
+  background: var(--bg-card);
+  border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 0 9px; margin-bottom: var(--space-3);
+  color: var(--text-faint);
+}
+.tabs-search:focus-within { border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tabs-search svg { flex: none; }
+.tabs-search input {
+  flex: 1; min-width: 0;
+  background: transparent; border: none; box-shadow: none !important;
+  padding: 8px 0; font-size: 12px; color: var(--text-primary);
+  font-family: var(--font-ui);
+}
+.tabs-search input:focus { outline: none; }
+.tabs-search-clear {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  color: var(--text-tertiary); cursor: pointer;
+}
+.tabs-search-clear:hover { color: var(--text-primary); background: var(--bg-hover); }
+
+/* The class's display:flex would otherwise beat the [hidden] attribute, leaving
+   an empty accent bar when there are no duplicates. */
+.dupe-banner[hidden] { display: none; }
+.dupe-banner {
+  display: flex; align-items: center; gap: var(--space-2);
+  margin-bottom: var(--space-3); padding: 8px 10px;
+  background: var(--accent-soft);
+  border: 0.5px solid var(--accent-dim);
+  border-radius: var(--radius-md);
+  font-size: 11.5px; color: var(--text-secondary);
+}
+.dupe-banner .dupe-text { flex: 1; }
+.dupe-banner .dupe-text strong { color: var(--text-primary); font-weight: 500; }
+.dupe-banner button {
+  flex: none;
+  font-family: var(--font-ui); font-size: 11px; font-weight: 500;
+  color: var(--on-accent); background: var(--accent); border: none;
+  border-radius: var(--radius-sm); padding: 5px 10px; cursor: pointer;
+  white-space: nowrap;
+}
+.dupe-banner button:hover { background: var(--accent-dim); }
+
+.tabs-empty { font-size: 12px; color: var(--text-faint); padding: var(--space-3) 2px; }
+
+.tabs-stack { display: flex; flex-direction: column; gap: var(--space-3); }
+
+.tab-card {
+  display: flex; align-items: center; gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-card);
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.tab-card:hover { border-color: var(--border-strong); }
+.tab-card.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.tab-card.done .tab-card-title { text-decoration: line-through; opacity: 0.55; }
+
+/* The done checkbox needs to read clearly against the card — bigger, stronger
+   border, and an accent ring on hover. */
+.tab-card .check {
+  width: 22px; height: 22px; border-width: 2px;
+  border-color: var(--text-tertiary); background: var(--bg-base);
+}
+.tab-card .check:hover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tab-card .check:checked { border-color: var(--accent); }
+.tab-card .check:checked::after { left: 7px; top: 3px; width: 6px; height: 11px; }
+
+.tab-card-thumb {
+  width: 132px; min-width: 132px; aspect-ratio: 16 / 10;
+  background: var(--bg-base); border-radius: var(--radius-md); overflow: hidden;
+  display: flex; align-items: center; justify-content: center; flex: none;
+}
+.tab-card-thumb img.thumb { width: 100%; height: 100%; object-fit: cover; }
+.tab-card-thumb img.favicon { width: 28px; height: 28px; }
+
+.tab-card-body { flex: 1; min-width: 0; }
+.tab-card-title {
+  font-size: 14px; font-weight: 500; color: var(--text-primary);
+  margin-bottom: 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tab-card-host {
+  font-family: var(--font-mono); font-size: 12px; color: var(--text-tertiary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tab-card-meta {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: 6px; font-size: 11px; color: var(--text-tertiary);
+  white-space: nowrap; overflow: hidden;
+}
+.tab-card-meta-dot { color: var(--text-faint); }
+.tab-card-note { display: inline-flex; color: var(--accent); margin-left: auto; flex: none; }
+
+.tab-card-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.tab-card-open {
+  display: flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0;
+  background: transparent; border: 0.5px solid transparent; border-radius: var(--radius-sm);
+  color: var(--text-tertiary); cursor: pointer;
+}
+.tab-card-open:hover { background: var(--bg-hover); border-color: var(--border-strong); color: var(--text-primary); }
+
+.tab-card-grip {
+  display: flex; align-items: center; justify-content: center;
+  width: 24px; height: 28px; padding: 0; flex: none;
+  background: transparent; border: 0.5px solid transparent; border-radius: var(--radius-sm);
+  color: var(--text-faint); cursor: grab;
+}
+.tab-card-grip:hover { color: var(--text-secondary); background: var(--bg-hover); }
+.tab-card-grip:focus-visible { outline: none; border-color: var(--accent); color: var(--text-primary); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tab-card-grip.is-disabled { cursor: default; opacity: 0.4; }
+.tab-card.dragging { opacity: 0.45; }
+.tab-card.dragging .tab-card-grip { cursor: grabbing; }
+/* Insertion indicators while dragging. */
+.tab-card.drop-before { box-shadow: inset 0 2px 0 0 var(--accent); }
+.tab-card.drop-after { box-shadow: inset 0 -2px 0 0 var(--accent); }
+
+/* --- RIGHT: Detail pane --- */
+.detail-pane { display: flex; flex-direction: column; gap: var(--space-3); height: 100%; }
+.detail-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  color: var(--text-tertiary);
+  flex: 1;
+}
+/* The hidden attribute must beat the explicit display values above. */
+.detail-empty[hidden],
+.detail-content[hidden] { display: none; }
+.detail-content { display: flex; flex-direction: column; gap: var(--space-3); }
+.empty-icon {
+  display: flex; align-items: center; justify-content: center;
+  width: 56px; height: 56px;
+  background: var(--bg-card); border-radius: 50%;
+  color: var(--text-faint);
+}
+.detail-empty p { font-size: 12px; line-height: 1.5; max-width: 220px; }
+
+.detail-preview {
+  width: 100%; aspect-ratio: 16 / 10;
+  background: var(--bg-base);
+  border-radius: var(--radius-md); overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+}
+.detail-preview img.thumb { width: 100%; height: 100%; object-fit: cover; }
+.detail-preview img.favicon { width: 32px; height: 32px; }
+
+.detail-title {
+  font-size: 14px; font-weight: 500; color: var(--text-primary);
+  line-height: 1.35;
+  word-break: break-word;
+}
+.detail-url {
+  font-family: var(--font-mono); font-size: 11px;
+  color: var(--accent);
+  text-decoration: none; word-break: break-all;
+  display: inline-block;
+}
+.detail-url:hover { text-decoration: underline; }
+
+.detail-meta {
+  display: grid; grid-template-columns: auto 1fr;
+  gap: 4px var(--space-3);
+  padding: var(--space-3);
+  background: var(--bg-base);
+  border-radius: var(--radius-md);
+  font-size: 11px;
+}
+.detail-meta dt { color: var(--text-tertiary); }
+.detail-meta dd { color: var(--text-primary); font-family: var(--font-mono); margin: 0; }
+
+.detail-note-label {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11px; color: var(--text-tertiary);
+  letter-spacing: 0.04em; text-transform: uppercase;
+}
+.detail-note {
+  width: 100%; box-sizing: border-box;
+  font-family: var(--font-ui); font-size: 12px; line-height: 1.5;
+  color: var(--text-primary); background: var(--bg-base);
+  border: 0.5px solid var(--border); border-radius: var(--radius-sm);
+  padding: 8px 10px; resize: none;
+  min-height: 32px;
+  overflow: hidden;
+}
+.detail-note:focus { outline: none; border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
+.detail-note::placeholder { color: var(--text-faint); }
+
+/* Push the actions to the bottom of the pane so they anchor instead of
+   floating in the middle when the note/meta is short. */
+.detail-content { flex: 1 1 auto; }
+.detail-actions {
+  display: flex; gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-4);
+  border-top: 0.5px solid var(--border);
+}
+.btn-detail {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  font-family: var(--font-ui); font-size: 12px; font-weight: 500;
+  padding: 10px 12px; border-radius: var(--radius-md); cursor: pointer;
+  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+.btn-detail.primary {
+  flex: 1; background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+}
+.btn-detail.primary:hover { background: var(--accent-dim); border-color: var(--accent-dim); }
+.btn-detail.danger:hover { color: var(--danger); border-color: var(--danger); background: var(--bg-hover); }
+.icon-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px;
+  background: var(--bg-card); border: 0.5px solid var(--border);
+  border-radius: var(--radius-sm); color: var(--text-tertiary); cursor: pointer;
+}
+.icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.icon-btn.danger:hover { color: var(--danger); }
+.icon-btn:disabled { opacity: 0.3; cursor: default; }
+.icon-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.icon-btn.primary:hover { background: var(--accent-dim); border-color: var(--accent-dim); color: var(--on-accent); }
+
+/* --- Sticky bottom dock --- */
+.dock {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  background: rgba(13, 13, 13, 0.92);
+  backdrop-filter: blur(8px);
+  border-top: 0.5px solid var(--border-strong);
+  z-index: 50;
+}
+/* Match the body's full-bleed width and horizontal padding so the dock lines
+   up edge-to-edge with the three columns above it. */
+.dock-inner {
+  width: 100%;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-5);
+  align-items: center;
+}
+.dock-progress {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+}
+.dock-bar-block { display: flex; flex-direction: column; gap: 4px; }
+.dock-bar-head {
+  display: flex; align-items: center; justify-content: space-between;
+}
+.bar-label {
+  font-size: 11px; color: var(--text-tertiary);
+  letter-spacing: 0.04em; text-transform: uppercase;
+}
+.m-bar {
+  width: 100%; height: 6px;
+  background: var(--bg-card);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.m-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+.m-bar-time .m-bar-fill { background: var(--success); }
+.m-bar-time.tone-warning .m-bar-fill { background: var(--warning); }
+.m-bar-time.tone-danger .m-bar-fill { background: var(--danger); }
+
+.dock-actions { display: flex; gap: var(--space-2); }
+.dock-actions button {
+  font-family: var(--font-ui); font-size: 12px; font-weight: 500;
+  padding: 9px 16px; border-radius: var(--radius-md); cursor: pointer;
+  white-space: nowrap;
+}
+.btn-openall { background: var(--accent); border: none; color: var(--on-accent); }
+.btn-openall:hover { background: var(--accent-dim); }
+.btn-delete { background: var(--bg-card); border: 0.5px solid var(--border-strong); color: var(--text-secondary); }
+.btn-delete:hover { color: var(--danger); border-color: var(--danger); }
+/* Armed (second-click) state for the two-step delete confirm. */
+.btn-delete.is-armed { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
+.btn-delete.is-armed:hover { color: var(--on-accent); }
+
+/* Toast: transient confirmation with an optional Undo, floats above the dock. */
+.toast {
+  position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: var(--space-3);
+  background: var(--bg-hover); border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-md); padding: 10px 12px 10px 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 12px; color: var(--text-primary); z-index: 60;
+}
+.toast[hidden] { display: none; }
+.toast-action {
+  font-family: var(--font-ui); font-size: 12px; font-weight: 500;
+  color: var(--accent); background: transparent; border: none;
+  padding: 2px 4px; cursor: pointer;
+}
+.toast-action:hover { color: var(--accent-dim); text-decoration: underline; }
+
+/* Allow horizontal scroll rather than collapse, so the 3-column layout always
+   stays visible at typical viewport widths. The page only stacks when the
+   browser is genuinely narrow (mobile / extremely small windows). */
+@media (max-width: 720px) {
+  /* Stack the columns and let the page itself scroll, rather than each column
+     scrolling inside a zero-height grid row. */
+  body { display: block; }
+  .modal { min-height: 100vh; }
+  .modal-body { grid-template-columns: 1fr; min-height: 0; }
+  .col { min-height: auto; overflow: visible; }
+  .dock-inner { grid-template-columns: 1fr; gap: var(--space-3); }
+  .dock-actions { justify-content: stretch; }
+  .dock-actions button { flex: 1; }
+}
