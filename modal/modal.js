@@ -11,8 +11,8 @@
  * @module modal/modal
  */
 
-import { GROUP_COLORS, GROUP_COLOR_HEX, MODES } from "../config/constants.js";
-import { getGroup, upsertGroup, deleteGroup } from "../lib/storage.js";
+import { GROUP_COLORS, GROUP_COLOR_HEX, MODES, DEFAULT_SETTINGS, PREVIEW_STYLES } from "../config/constants.js";
+import { getGroup, upsertGroup, deleteGroup, getSettings, updateSettings } from "../lib/storage.js";
 import { createSavedTab } from "../lib/models.js";
 import {
   getPreview, previewKeyForUrl,
@@ -41,6 +41,8 @@ let dragTabId = null;
 let focusGripTabId = null;
 /** The most recently rendered group, repainted each second by the time ticker. */
 let tickGroup = null;
+/** User settings, loaded once on open (compact layout, etc.). */
+let settings = { ...DEFAULT_SETTINGS };
 
 /**
  * Entry point: render once, then wire static controls.
@@ -52,6 +54,7 @@ async function init() {
     return;
   }
   document.title = "Tabbit · Group";
+  settings = await getSettings();
   wireStaticControls();
   await render({ seedEdits: true });
   // Live-update the "time left" countdown once a second.
@@ -99,6 +102,8 @@ function wireStaticControls() {
   document.getElementById("m-add-toggle").addEventListener("click", () => toggleAddRow());
   document.getElementById("m-count-dec").addEventListener("click", () => stepCount(-1));
   document.getElementById("m-count-inc").addEventListener("click", () => stepCount(1));
+  document.getElementById("m-style-toggle").addEventListener("click", cycleTabStyle);
+  document.getElementById("m-twocol-toggle").addEventListener("click", toggleTwoColumn);
 
   wireLeftTabs();
 
@@ -115,6 +120,57 @@ function wireStaticControls() {
     render();
     search.focus();
   });
+
+  applyStyleButtons();
+}
+
+/** Tooltip for each tab-list density. */
+const STYLE_LABELS = {
+  thumb: "Tab list: thumbnails — click for compact",
+  compact: "Tab list: compact — click for minimal",
+  minimal: "Tab list: minimal — click for thumbnails",
+};
+
+/**
+ * Reflect the current tab-list density + two-column state on their buttons.
+ * @returns {void}
+ */
+function applyStyleButtons() {
+  const styleBtn = document.getElementById("m-style-toggle");
+  styleBtn.classList.toggle("is-active", settings.modalTabStyle !== "thumb");
+  styleBtn.dataset.style = settings.modalTabStyle;
+  styleBtn.title = STYLE_LABELS[settings.modalTabStyle] ?? STYLE_LABELS.thumb;
+
+  const twoColBtn = document.getElementById("m-twocol-toggle");
+  const available = settings.modalTabStyle !== "thumb";
+  twoColBtn.disabled = !available;
+  twoColBtn.classList.toggle("is-active", available && settings.modalTwoColumn);
+  twoColBtn.title = available
+    ? "Two-column layout"
+    : "Two-column layout (needs compact or minimal)";
+}
+
+/**
+ * Advance the tab-list density (thumb → compact → minimal), persist, repaint.
+ * @returns {Promise<void>}
+ */
+async function cycleTabStyle() {
+  const i = PREVIEW_STYLES.indexOf(settings.modalTabStyle);
+  const next = PREVIEW_STYLES[(i + 1) % PREVIEW_STYLES.length];
+  settings = await updateSettings({ modalTabStyle: next });
+  applyStyleButtons();
+  await render();
+}
+
+/**
+ * Toggle the two-column layout (only meaningful for compact/minimal styles).
+ * @returns {Promise<void>}
+ */
+async function toggleTwoColumn() {
+  if (settings.modalTabStyle === "thumb") return;
+  settings = await updateSettings({ modalTwoColumn: !settings.modalTwoColumn });
+  applyStyleButtons();
+  await render();
 }
 
 /**
@@ -138,12 +194,14 @@ function toggleAddRow(show) {
  */
 function wireLeftTabs() {
   const tabs = [...document.querySelectorAll(".ltab")];
-  const saved = localStorage.getItem("tabbit-left-tab");
+  // v2: reset stale stored prefs so the Info tab (HTML default) wins; the
+  // user's choice from here on is still remembered.
+  const saved = localStorage.getItem("tabbit-left-tab-v2");
   if (saved && tabs.some((t) => t.dataset.tab === saved)) selectLeftTab(saved);
   tabs.forEach((tab) => {
     tab.addEventListener("click", () => {
       selectLeftTab(tab.dataset.tab);
-      localStorage.setItem("tabbit-left-tab", tab.dataset.tab);
+      localStorage.setItem("tabbit-left-tab-v2", tab.dataset.tab);
     });
   });
 }
@@ -257,6 +315,11 @@ async function render({ seedEdits = false } = {}) {
   document.getElementById("m-tabs-count").textContent =
     tabQuery ? `${visible.length} / ${total}` : `${total} total`;
   const tabsHost = document.getElementById("m-tabs");
+  const compactStyle = settings.modalTabStyle !== "thumb";
+  tabsHost.className = "tabs-stack" +
+    (compactStyle ? " is-compact" : "") +
+    (settings.modalTabStyle === "minimal" ? " is-minimal" : "") +
+    (compactStyle && settings.modalTwoColumn ? " is-twocol" : "");
   tabsHost.innerHTML = "";
   if (visible.length === 0) {
     const empty = document.createElement("div");
@@ -477,25 +540,43 @@ function renderTabCard(group, tab, draggable) {
   check.addEventListener("click", (e) => e.stopPropagation());
   check.addEventListener("change", () => setTabDone(group, tab, check.checked));
 
-  const thumb = document.createElement("div");
-  thumb.className = "tab-card-thumb";
-  loadThumb(thumb, tab);
+  // Visual: a screenshot thumbnail in "thumb" style, a small favicon otherwise.
+  const style = settings.modalTabStyle;
+  let visual;
+  if (style === "thumb") {
+    visual = document.createElement("div");
+    visual.className = "tab-card-thumb";
+    loadThumb(visual, tab);
+  } else {
+    visual = tabCardFavicon(tab);
+  }
 
   const body = document.createElement("div");
   body.className = "tab-card-body";
-  const meta = [`Saved ${relativeTime(tab.addedAt)}`];
-  if (tab.lastOpenedAt) meta.push(`Opened ${relativeTime(tab.lastOpenedAt)}`);
+  // Single metadata row: host, then the saved/opened times.
+  const host = hostOf(tab.url);
+  const meta = [];
+  if (host) meta.push(`<span class="tab-card-host">${escapeHtml(host)}</span>`);
+  meta.push(`<span>Saved ${relativeTime(tab.addedAt)}</span>`);
+  if (tab.lastOpenedAt) meta.push(`<span>Opened ${relativeTime(tab.lastOpenedAt)}</span>`);
   const noteBadge = (tab.note ?? "").trim()
     ? `<span class="tab-card-note" title="Has a note"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>`
     : "";
-  body.innerHTML = `
-    <div class="tab-card-title">${escapeHtml(tab.title)}</div>
-    <div class="tab-card-host">${escapeHtml(hostOf(tab.url))}</div>
-    <div class="tab-card-meta">
-      ${meta.map((m) => `<span>${m}</span>`).join('<span class="tab-card-meta-dot">·</span>')}
-      ${noteBadge}
-    </div>
-  `;
+  if (style === "minimal") {
+    // Minimal: title only (least height); full metadata lives in the tooltip.
+    body.innerHTML = `<div class="tab-card-title">${escapeHtml(tab.title)}</div>`;
+    const metaPlain = [host, `Saved ${relativeTime(tab.addedAt)}`,
+      tab.lastOpenedAt ? `Opened ${relativeTime(tab.lastOpenedAt)}` : ""].filter(Boolean).join(" · ");
+    card.title = `${tab.title}\n${metaPlain}`;
+  } else {
+    body.innerHTML = `
+      <div class="tab-card-title">${escapeHtml(tab.title)}</div>
+      <div class="tab-card-meta">
+        ${meta.join('<span class="tab-card-meta-dot">·</span>')}
+        ${noteBadge}
+      </div>
+    `;
+  }
 
   // Right-side actions: a quick "open in a new tab" shortcut, plus a drag
   // handle when reordering is available.
@@ -531,8 +612,31 @@ function renderTabCard(group, tab, draggable) {
     }
   }
 
-  card.append(check, thumb, body, actions);
+  card.append(check, visual, body, actions);
   return card;
+}
+
+/**
+ * Build a small favicon element for compact/minimal cards, with a globe
+ * fallback when the tab has no favicon (or it fails to load).
+ * @param {import("../lib/models.js").SavedTab} tab The tab.
+ * @returns {HTMLElement} An <img> or fallback <span>.
+ */
+function tabCardFavicon(tab) {
+  const globe = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>`;
+  const fallback = () => {
+    const span = document.createElement("span");
+    span.className = "tab-card-fav tab-card-fav-fallback";
+    span.innerHTML = globe;
+    return span;
+  };
+  if (!tab.favIconUrl) return fallback();
+  const img = document.createElement("img");
+  img.className = "tab-card-fav";
+  img.alt = "";
+  img.src = tab.favIconUrl;
+  img.addEventListener("error", () => img.replaceWith(fallback()));
+  return img;
 }
 
 /**
@@ -856,7 +960,10 @@ function renderDetailPane(group) {
   // Title + linked URL
   const title = document.createElement("div");
   title.className = "detail-title";
-  title.textContent = tab.title;
+  // Cap at 100 chars so a very long title doesn't dominate the pane; the full
+  // title stays in the tooltip.
+  title.textContent = tab.title.length > 100 ? `${tab.title.slice(0, 100)}…` : tab.title;
+  title.title = tab.title;
   content.appendChild(title);
 
   const url = document.createElement("a");
@@ -864,7 +971,10 @@ function renderDetailPane(group) {
   url.href = safeHref(tab.url);
   url.target = "_blank";
   url.rel = "noopener";
-  url.textContent = tab.url;
+  // Show at most 100 chars so very long links don't dominate the pane; the full
+  // URL stays in the href and the tooltip.
+  url.textContent = tab.url.length > 100 ? `${tab.url.slice(0, 100)}…` : tab.url;
+  url.title = tab.url;
   content.appendChild(url);
 
   // Note (auto-resizing)
@@ -1231,7 +1341,9 @@ async function addTab() {
   }
   const group = await loadGroup();
   if (!group) return;
-  const tab = createSavedTab({ url: parsed.href, title: parsed.href, favIconUrl: "" });
+  // Seed with the hostname so the card looks clean immediately; the real page
+  // title is fetched below and fills in once it arrives.
+  const tab = createSavedTab({ url: parsed.href, title: parsed.hostname, favIconUrl: "" });
   tab.previewKey = previewKeyForUrl(parsed.href);
   group.tabs.push(tab);
   await upsertGroup(group);
@@ -1239,6 +1351,35 @@ async function addTab() {
   selectedTabId = tab.id;
   await render();
   input.focus(); // keep the row open so several tabs can be added in a row
+
+  const title = await fetchPageTitle(parsed.href);
+  if (!title) return;
+  // Re-read the group: the user may have edited it while the fetch was inflight.
+  const fresh = await loadGroup();
+  const saved = fresh?.tabs.find((t) => t.id === tab.id);
+  if (!saved) return;
+  saved.title = title;
+  await upsertGroup(fresh);
+  await render();
+}
+
+/**
+ * Fetch a page and extract its <title>. Returns null on any network/parse
+ * failure (e.g. CORS-less servers, offline) so the caller keeps its fallback.
+ * @param {string} url The page URL.
+ * @returns {Promise<string|null>} The trimmed title, or null.
+ */
+async function fetchPageTitle(url) {
+  try {
+    const res = await fetch(url, { credentials: "omit", redirect: "follow" });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const title = doc.title?.trim();
+    return title || null;
+  } catch {
+    return null;
+  }
 }
 
 // ============================================================
@@ -1441,12 +1582,24 @@ function toLocalDatetimeInput(ms) {
  * @param {string} text Temporary label.
  * @returns {void}
  */
+/** Pending restore timers per flashed button id. */
+const flashTimers = new Map();
+
 function flashButton(id, text) {
   const btn = document.getElementById(id);
   if (!btn) return;
-  const original = btn.textContent;
+  // Capture the true label only once: a second flash before the first restores
+  // must not record the temporary text ("Saved") as the original.
+  if (btn.dataset.flashOriginal === undefined) {
+    btn.dataset.flashOriginal = btn.textContent;
+  }
   btn.textContent = text;
-  setTimeout(() => { btn.textContent = original; }, 1100);
+  clearTimeout(flashTimers.get(id));
+  flashTimers.set(id, setTimeout(() => {
+    btn.textContent = btn.dataset.flashOriginal;
+    delete btn.dataset.flashOriginal;
+    flashTimers.delete(id);
+  }, 1100));
 }
 
 // ---- Toast (transient confirmation + optional Undo) --------------------------

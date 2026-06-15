@@ -21,7 +21,7 @@ body { min-height: 100vh; display: flex; flex-direction: column; }
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: var(--space-3) var(--space-4) 0;
+  padding: var(--space-4) var(--space-5) 0;
   box-sizing: border-box;
 }
 
@@ -55,17 +55,17 @@ body { min-height: 100vh; display: flex; flex-direction: column; }
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr) 420px;
+  grid-template-columns: 260px minmax(0, 1fr) 360px;
   grid-template-rows: minmax(0, 1fr);
-  gap: var(--space-3);
+  gap: var(--space-4);
   align-items: stretch;
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-4);
 }
 .col {
   background: var(--bg-surface);
   border: 0.5px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: var(--space-5);
+  padding: var(--space-6);
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
@@ -347,11 +347,7 @@ input::placeholder { color: var(--text-faint); }
 .stats dt { color: var(--text-tertiary); }
 .stats dd { color: var(--text-primary); font-family: var(--font-mono); margin: 0; }
 
-/* Sub-card: controls */
-.controls-row {
-  display: flex; gap: 6px;
-  margin-bottom: var(--space-3);
-}
+/* Group-control buttons (pin / mark-all), now in the middle-column toolbar. */
 .control-btn {
   flex: 1;
   display: flex; align-items: center; justify-content: center; gap: 5px;
@@ -400,6 +396,8 @@ input::placeholder { color: var(--text-faint); }
 }
 .col-add-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
 .col-add-btn.is-active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.col-add-btn:disabled { opacity: 0.4; cursor: default; }
+.col-add-btn:disabled:hover { background: var(--bg-card); color: var(--text-secondary); }
 
 /* Inline add-tab row, revealed by the "+" button. Its class is display:flex,
    which would otherwise beat the [hidden] attribute. */
@@ -416,13 +414,32 @@ input::placeholder { color: var(--text-faint); }
 .tab-section-head:hover { color: var(--text-secondary); }
 .tab-section-chevron { transition: transform 0.15s ease; flex: none; }
 .tab-section.is-collapsed .tab-section-chevron { transform: rotate(-90deg); }
-.tab-section-label { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+.tab-section-label {
+  font-size: 11px; font-weight: 500; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--text-secondary);
+}
 .tab-section-count {
-  margin-left: auto; font-size: 11px; color: var(--text-faint);
-  background: var(--bg-card); border-radius: 999px; padding: 1px 8px;
+  margin-left: auto; font-size: 11px; font-weight: 500;
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+  background: var(--bg-hover);
+  border: 0.5px solid var(--border-strong);
+  border-radius: 999px; padding: 2px 9px; min-width: 22px; text-align: center;
 }
 .tab-section-body { display: flex; flex-direction: column; gap: var(--space-3); }
 .tab-section.is-collapsed .tab-section-body { display: none; }
+
+/* Search + group controls share one row at the top of the middle column.
+   Wraps to a second line when the column is too narrow to hold both. */
+.mid-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+.mid-toolbar .tabs-search { flex: 1 1 200px; margin-bottom: 0; }
+.mid-controls { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.mid-controls .control-btn { flex: 0 0 auto; padding: 8px 10px; }
+.mid-controls .select { width: auto; padding-top: 8px; padding-bottom: 8px; }
 
 .tabs-search {
   display: flex; align-items: center; gap: 7px;
@@ -477,7 +494,7 @@ input::placeholder { color: var(--text-faint); }
 
 .tab-card {
   display: flex; align-items: center; gap: var(--space-4);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-4);
   background: var(--bg-card);
   border: 0.5px solid var(--border);
   border-radius: var(--radius-lg);
@@ -491,18 +508,75 @@ input::placeholder { color: var(--text-faint); }
 }
 .tab-card.done .tab-card-title { text-decoration: line-through; opacity: 0.55; }
 
-/* The done checkbox needs to read clearly against the card — bigger, stronger
-   border, and an accent ring on hover. */
-.tab-card .check {
-  width: 22px; height: 22px; border-width: 2px;
-  border-color: var(--text-tertiary); background: var(--bg-base);
+/* Favicon shown in place of a thumbnail in compact/minimal cards. */
+.tab-card-fav {
+  width: 16px; height: 16px; flex: none;
+  border-radius: var(--radius-sm); object-fit: contain;
 }
-.tab-card .check:hover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.tab-card .check:checked { border-color: var(--accent); }
-.tab-card .check:checked::after { left: 7px; top: 3px; width: 6px; height: 11px; }
+.tab-card-fav-fallback {
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-tertiary);
+}
+
+/* Compact + minimal: a dense, borderless list of short rows. The big resting
+   checkbox, its accent ring, and the 28px action buttons are all shrunk so the
+   row height collapses; actions only appear on hover to keep rows clean. */
+.tabs-stack.is-compact .tab-section-body { gap: 2px; }
+.tabs-stack.is-compact .tab-card {
+  padding: 4px 8px; gap: var(--space-2);
+  background: transparent; border-color: transparent;
+  border-radius: var(--radius-sm);
+}
+.tabs-stack.is-compact .tab-card:hover { background: var(--bg-card); border-color: transparent; }
+.tabs-stack.is-compact .tab-card.is-selected { background: var(--accent-soft); border-color: var(--accent); }
+.tabs-stack.is-compact .tab-card-title { font-size: 13px; margin-bottom: 0; }
+
+.tabs-stack.is-compact .tab-card .check {
+  width: 16px; height: 16px; border-width: 1.5px; border-radius: 4px;
+  box-shadow: none;
+}
+.tabs-stack.is-compact .tab-card .check:checked::after {
+  left: 4px; top: 0; width: 5px; height: 10px; border-width: 0 2px 2px 0;
+}
+
+.tabs-stack.is-compact .tab-card-open,
+.tabs-stack.is-compact .tab-card-grip { width: 22px; height: 22px; }
+.tabs-stack.is-compact .tab-card-actions { opacity: 0; transition: opacity 0.12s ease; }
+.tabs-stack.is-compact .tab-card:hover .tab-card-actions,
+.tabs-stack.is-compact .tab-card.is-selected .tab-card-actions { opacity: 1; }
+
+/* Minimal: tightest single-line row. */
+.tabs-stack.is-minimal .tab-card { padding: 2px 8px; }
+
+/* Two-column: cards flow two per row to fill the wide middle column. minmax(0,
+   1fr) keeps the tracks equal even when a title is long (default min-width:auto
+   would otherwise let a long card blow its column wider). */
+.tabs-stack.is-twocol .tab-section-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2px var(--space-2);
+}
+.tabs-stack.is-twocol .tab-card { min-width: 0; }
+
+/* The done checkbox is the primary action on each card, so it reads loud at
+   rest: large hit area, a lighter fill that lifts it off the card, a bright
+   border, and a persistent soft accent ring. Hover/checked go full accent. */
+.tab-card .check {
+  width: 26px; height: 26px; border-width: 2px;
+  border-radius: 7px;
+  border-color: var(--text-secondary);
+  background: var(--bg-hover);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.tab-card .check:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.tab-card .check:checked { border-color: var(--accent); background: var(--accent); }
+.tab-card .check:checked::after { left: 9px; top: 4px; width: 6px; height: 12px; border-width: 0 2.5px 2.5px 0; }
 
 .tab-card-thumb {
-  width: 132px; min-width: 132px; aspect-ratio: 16 / 10;
+  width: 112px; min-width: 112px; aspect-ratio: 16 / 10;
   background: var(--bg-base); border-radius: var(--radius-md); overflow: hidden;
   display: flex; align-items: center; justify-content: center; flex: none;
 }
@@ -515,15 +589,19 @@ input::placeholder { color: var(--text-faint); }
   margin-bottom: 4px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* Host now lives inline in the meta row: it's the only part allowed to shrink
+   and ellipsize, so the saved/opened times always stay readable. */
 .tab-card-host {
   font-family: var(--font-mono); font-size: 12px; color: var(--text-tertiary);
+  flex: 0 1 auto; min-width: 0;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .tab-card-meta {
   display: flex; align-items: center; gap: 6px;
-  margin-top: 6px; font-size: 11px; color: var(--text-tertiary);
+  margin-top: 5px; font-size: 11px; color: var(--text-tertiary);
   white-space: nowrap; overflow: hidden;
 }
+.tab-card-meta > span:not(.tab-card-host) { flex: none; }
 .tab-card-meta-dot { color: var(--text-faint); }
 .tab-card-note { display: inline-flex; color: var(--accent); margin-left: auto; flex: none; }
 
@@ -656,25 +734,26 @@ input::placeholder { color: var(--text-faint); }
 .icon-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .icon-btn.primary:hover { background: var(--accent-dim); border-color: var(--accent-dim); color: var(--on-accent); }
 
-/* --- Sticky bottom dock --- */
+/* --- Bottom dock: a fourth card sitting below the three columns --- */
 .dock {
   position: sticky;
   bottom: 0;
   flex: none;
-  background: rgba(13, 13, 13, 0.92);
-  backdrop-filter: blur(8px);
-  border-top: 0.5px solid var(--border-strong);
-  z-index: 50;
+  /* Inset to match the modal's horizontal padding so the card's edges line up
+     with the column block above it. */
+  padding: 0 var(--space-5) var(--space-4);
 }
-/* Match the body's full-bleed width and horizontal padding so the dock lines
-   up edge-to-edge with the three columns above it. */
+/* Styled as a card, matching the .col chrome above. */
 .dock-inner {
   width: 100%;
   margin: 0;
-  padding: var(--space-3) var(--space-4);
+  background: var(--bg-surface);
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) var(--space-5);
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: var(--space-5);
+  gap: var(--space-6);
   align-items: center;
 }
 .dock-progress {
@@ -708,7 +787,7 @@ input::placeholder { color: var(--text-faint); }
 .dock-actions { display: flex; gap: var(--space-2); }
 .dock-actions button {
   font-family: var(--font-ui); font-size: 12px; font-weight: 500;
-  padding: 9px 16px; border-radius: var(--radius-md); cursor: pointer;
+  padding: 7px 14px; border-radius: var(--radius-md); cursor: pointer;
   white-space: nowrap;
 }
 .btn-openall { background: var(--accent); border: none; color: var(--on-accent); }

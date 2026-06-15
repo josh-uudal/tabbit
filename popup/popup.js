@@ -5,9 +5,9 @@
  * @module popup/popup
  */
 
-import { GROUP_COLORS, GROUP_COLOR_HEX, MODES } from "../config/constants.js";
+import { GROUP_COLORS, GROUP_COLOR_HEX, MODES, PREVIEW_STYLES } from "../config/constants.js";
 import {
-  getGroups, upsertGroup, getSettings, exportData, importData,
+  getGroups, upsertGroup, getSettings, updateSettings,
 } from "../lib/storage.js";
 import { createTabGroup, createSavedTab } from "../lib/models.js";
 import {
@@ -37,7 +37,7 @@ let activeTagFilter = null;
 /** Whether the archived section is expanded. */
 let archivedExpanded = false;
 /** Popup layout: "list" (vertical) or "switcher" (horizontal chips + grid). */
-let viewMode = localStorage.getItem("tabbit-popup-mode") === "switcher" ? "switcher" : "list";
+let viewMode = localStorage.getItem("tabbit-popup-mode") === "list" ? "list" : "switcher";
 /** The group shown in switcher mode. */
 let switcherGroupId = null;
 
@@ -137,11 +137,7 @@ function wireStaticControls() {
   document.getElementById("cancel-btn").addEventListener("click", showListView);
   document.getElementById("create-btn").addEventListener("click", onCreate);
 
-  document.getElementById("export-btn").addEventListener("click", onExport);
-  document.getElementById("import-btn").addEventListener("click", () =>
-    document.getElementById("import-file").click()
-  );
-  document.getElementById("import-file").addEventListener("change", onImportFile);
+  document.getElementById("settings-btn").addEventListener("click", () => chrome.runtime.openOptionsPage());
 
   document.getElementById("archived-toggle").addEventListener("click", () => {
     archivedExpanded = !archivedExpanded;
@@ -150,63 +146,46 @@ function wireStaticControls() {
 
   document.getElementById("mode-list").addEventListener("click", () => setViewMode("list"));
   document.getElementById("mode-switcher").addEventListener("click", () => setViewMode("switcher"));
+
+  document.getElementById("compact-btn").addEventListener("click", cyclePreviewStyle);
+  applyPreviewToggle();
+}
+
+/** Tooltip text shown for each preview style. */
+const PREVIEW_STYLE_LABELS = {
+  thumb: "Previews: thumbnails (click for compact)",
+  compact: "Previews: compact (click for minimal)",
+  minimal: "Previews: minimal (click for thumbnails)",
+};
+
+/**
+ * Reflect the current preview style on its header toggle button.
+ * @returns {void}
+ */
+function applyPreviewToggle() {
+  const btn = document.getElementById("compact-btn");
+  const style = settings.previewStyle;
+  btn.classList.toggle("is-active", style !== "thumb");
+  btn.dataset.style = style;
+  btn.title = PREVIEW_STYLE_LABELS[style] ?? PREVIEW_STYLE_LABELS.thumb;
+}
+
+/**
+ * Advance the preview style to the next option (thumb → compact → minimal →
+ * thumb), persist it, and repaint.
+ * @returns {Promise<void>}
+ */
+async function cyclePreviewStyle() {
+  const i = PREVIEW_STYLES.indexOf(settings.previewStyle);
+  const next = PREVIEW_STYLES[(i + 1) % PREVIEW_STYLES.length];
+  settings = await updateSettings({ previewStyle: next });
+  applyPreviewToggle();
+  await renderActiveView();
 }
 
 // ============================================================
 // Export / import
 // ============================================================
-
-/**
- * Download all groups + settings as a timestamped JSON backup.
- * @returns {Promise<void>}
- */
-async function onExport() {
-  const data = await exportData();
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const stamp = new Date().toISOString().slice(0, 10);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `tabbit-backup-${stamp}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-/**
- * Read the chosen backup file and merge it into storage.
- * @param {Event} e The file input change event.
- * @returns {Promise<void>}
- */
-async function onImportFile(e) {
-  const input = /** @type {HTMLInputElement} */ (e.target);
-  const file = input.files?.[0];
-  input.value = ""; // allow re-importing the same file later
-  if (!file) return;
-  try {
-    const payload = JSON.parse(await file.text());
-    const { imported } = await importData(payload);
-    await rerender();
-    flashHeader(`Imported ${imported} group${imported === 1 ? "" : "s"}`);
-  } catch (err) {
-    flashHeader(err?.message ?? "Import failed");
-  }
-}
-
-/**
- * Briefly show a status message in place of the cache total.
- * @param {string} message The message to show.
- * @returns {void}
- */
-function flashHeader(message) {
-  const el = document.getElementById("cache-total");
-  const original = el.textContent;
-  el.textContent = message;
-  el.classList.remove("mono");
-  setTimeout(() => {
-    el.textContent = original;
-    el.classList.add("mono");
-  }, 1800);
-}
 
 /**
  * Ask the service worker to open the group-detail page in a new tab, then
@@ -549,6 +528,15 @@ async function renderSwitcher() {
     chips.appendChild(chip);
   });
 
+  // Trailing "+" chip: create a new group without leaving the switcher.
+  const add = document.createElement("button");
+  add.className = "sw-chip sw-chip-add";
+  add.title = "New group";
+  add.setAttribute("aria-label", "New group");
+  add.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`;
+  add.addEventListener("click", () => openCreateView());
+  chips.appendChild(add);
+
   renderSwitcherPanel(panel, sorted.find((g) => g.id === switcherGroupId));
 }
 
@@ -565,32 +553,124 @@ function renderSwitcherPanel(panel, group) {
 
   const head = document.createElement("div");
   head.className = "sw-head";
+  const deadlineMeta = group.deadline
+    ? `<span class="sw-head-sep">·</span><span class="group-deadline mono ${deadline.tone}">${deadline.label}</span>`
+    : "";
   head.innerHTML = `
     <div class="sw-head-id">
-      <span class="group-color" style="background:${GROUP_COLOR_HEX[group.color]}"></span>
-      <span class="sw-head-name">${escapeHtml(group.name)}</span>
-      <span class="group-badge mono">${group.tabs.length} tabs</span>
-      <span class="sw-head-sep">·</span>
-      <span class="group-deadline mono ${deadline.tone}">${deadline.label}</span>
-      <span class="sw-head-sep">·</span>
-      <span class="mono sw-head-done">${doneCount} / ${group.tabs.length} done</span>
+      <div class="sw-head-title">
+        <span class="group-color" style="background:${GROUP_COLOR_HEX[group.color]}"></span>
+        <span class="sw-head-name">${escapeHtml(group.name)}</span>
+      </div>
+      <div class="sw-head-meta">
+        <span class="mono">${group.tabs.length} tabs</span>
+        <span class="sw-head-sep">·</span>
+        <span class="mono sw-head-done">${doneCount}/${group.tabs.length} done</span>
+        ${deadlineMeta}
+      </div>
     </div>
   `;
+  const actions = document.createElement("div");
+  actions.className = "sw-head-actions";
+
+  // Add the browser's current tab straight into this group.
+  const addCurrent = document.createElement("button");
+  addCurrent.className = "icon-btn";
+  addCurrent.title = "Add current tab to this group";
+  addCurrent.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 8v8M8 12h8"/></svg>`;
+  addCurrent.addEventListener("click", () => addCurrentTabToGroup(group));
+
+  // Pin / archive mirror the list-view card controls.
+  const pin = document.createElement("button");
+  pin.className = "icon-btn" + (group.pinned ? " active" : "");
+  pin.title = group.pinned ? "Unpin" : "Pin";
+  pin.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>`;
+  pin.addEventListener("click", async () => {
+    group.pinned = !group.pinned;
+    await upsertGroup(group);
+    rerender();
+  });
+
+  const archive = document.createElement("button");
+  archive.className = "icon-btn";
+  archive.title = "Archive group";
+  archive.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></svg>`;
+  archive.addEventListener("click", () => setArchived(group, true));
+
   const expand = document.createElement("button");
   expand.className = "sw-expand";
   expand.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg><span>Expand view</span>`;
   expand.addEventListener("click", () => openGroupDetail(group.id));
-  head.appendChild(expand);
+
+  actions.append(addCurrent, pin, archive, expand);
+  head.appendChild(actions);
   panel.appendChild(head);
 
-  const tiles = document.createElement("div");
-  tiles.className = "sw-tiles";
+  panel.appendChild(buildTabTiles(group, tileGridClass()));
+}
+
+/**
+ * The grid class string for the current preview style.
+ * @returns {string}
+ */
+function tileGridClass() {
+  return "sw-tiles" +
+    (settings.previewStyle !== "thumb" ? " is-compact" : "") +
+    (settings.previewStyle === "minimal" ? " is-minimal" : "");
+}
+
+/**
+ * Build a group's tab tiles: active tabs first, with any done tabs tucked into
+ * a collapsible "Done" dropdown (collapsed by default, state remembered).
+ * @param {import("../lib/models.js").TabGroup} group The group.
+ * @param {string} gridClass The grid class for active and done tile grids.
+ * @param {string} [wrapperClass] Optional class for the outer wrapper.
+ * @returns {HTMLElement} The wrapper element.
+ */
+function buildTabTiles(group, gridClass, wrapperClass = "") {
+  const wrap = document.createElement("div");
+  if (wrapperClass) wrap.className = wrapperClass;
+
+  const active = group.tabs.filter((t) => !t.done);
+  const done = group.tabs.filter((t) => t.done);
+
+  const grid = document.createElement("div");
+  grid.className = gridClass;
   if (group.tabs.length === 0) {
-    tiles.innerHTML = `<div class="sw-tiles-empty">No tabs in this group.</div>`;
+    grid.innerHTML = `<div class="sw-tiles-empty">No tabs in this group.</div>`;
+  } else if (active.length === 0) {
+    grid.innerHTML = `<div class="sw-tiles-empty">All tabs done.</div>`;
   } else {
-    group.tabs.forEach((tab) => tiles.appendChild(renderSwitcherTile(group, tab)));
+    active.forEach((tab) => grid.appendChild(renderSwitcherTile(group, tab)));
   }
-  panel.appendChild(tiles);
+  wrap.appendChild(grid);
+
+  if (done.length > 0) {
+    const collapsed = localStorage.getItem("tabbit-done-open") !== "1";
+    const section = document.createElement("div");
+    section.className = "sw-done" + (collapsed ? " is-collapsed" : "");
+
+    const toggle = document.createElement("button");
+    toggle.className = "sw-done-head";
+    toggle.innerHTML =
+      `<svg class="sw-done-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>` +
+      `<span class="sw-done-label">Done</span>` +
+      `<span class="sw-done-count mono">${done.length}</span>`;
+    toggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const nowCollapsed = section.classList.toggle("is-collapsed");
+      localStorage.setItem("tabbit-done-open", nowCollapsed ? "0" : "1");
+    });
+
+    const body = document.createElement("div");
+    body.className = gridClass + " sw-done-body";
+    done.forEach((tab) => body.appendChild(renderSwitcherTile(group, tab)));
+
+    section.append(toggle, body);
+    wrap.appendChild(section);
+  }
+
+  return wrap;
 }
 
 /**
@@ -604,7 +684,57 @@ function renderSwitcherTile(group, tab) {
   const tile = document.createElement("div");
   tile.className = "sw-tile" + (tab.done ? " done" : "");
   tile.title = tab.title;
-  tile.addEventListener("click", () => openSwitcherTab(group, tab));
+  // Stop propagation so a row works when nested inside a clickable group card.
+  tile.addEventListener("click", (e) => { e.stopPropagation(); openSwitcherTab(group, tab); });
+
+  // Compact / minimal modes: a favicon + title row, no image thumbnail. In
+  // minimal the meta line is hidden and instead surfaced in the row's tooltip.
+  if (settings.previewStyle !== "thumb") {
+    tile.classList.add("sw-tile-compact");
+    const active = tab.lastOpenedAt
+      ? `Last active ${relativeTime(tab.lastOpenedAt)}`
+      : `Saved ${relativeTime(tab.addedAt)}`;
+    if (settings.previewStyle === "minimal") {
+      tile.title = `${tab.title}\n${hostOf(tab.url)} · ${active}`;
+    }
+
+    // Generic globe shown when a tab has no favicon (or it fails to load).
+    const globeSvg = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>`;
+    const fallback = () => {
+      const span = document.createElement("span");
+      span.className = "sw-tile-cfav sw-tile-cfav-fallback";
+      span.innerHTML = globeSvg;
+      return span;
+    };
+    let fav;
+    if (tab.favIconUrl) {
+      fav = document.createElement("img");
+      fav.className = "sw-tile-cfav";
+      fav.alt = "";
+      fav.src = tab.favIconUrl;
+      fav.addEventListener("error", () => fav.replaceWith(fallback()));
+    } else {
+      fav = fallback();
+    }
+
+    const info = document.createElement("div");
+    info.className = "sw-tile-info";
+    info.innerHTML =
+      `<div class="sw-tile-title">${escapeHtml(tab.title)}</div>` +
+      `<div class="sw-tile-meta">${escapeHtml(hostOf(tab.url))} · ${active}</div>`;
+
+    // A done checkbox so tabs are easy to tick off without opening the group.
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.className = "check sw-tile-check";
+    check.checked = !!tab.done;
+    check.title = tab.done ? "Mark not done" : "Mark done";
+    check.addEventListener("click", (e) => e.stopPropagation());
+    check.addEventListener("change", () => toggleTabDone(group, tab, check.checked));
+
+    tile.append(check, fav, info);
+    return tile;
+  }
 
   const preview = document.createElement("div");
   preview.className = "sw-tile-preview";
@@ -641,6 +771,39 @@ async function openSwitcherTab(group, tab) {
   chrome.tabs.create({ url: tab.url, active: false });
   tab.lastOpenedAt = Date.now();
   group.lastOpenedAt = Date.now();
+  await upsertGroup(group);
+  rerender();
+}
+
+/**
+ * Add the browser's currently active tab to a group, then persist and repaint.
+ * No-op for tabs without a normal URL (e.g. chrome:// pages).
+ * @param {import("../lib/models.js").TabGroup} group The target group.
+ * @returns {Promise<void>}
+ */
+async function addCurrentTabToGroup(group) {
+  const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!active || !active.url || !/^https?:/.test(active.url)) return;
+  const tab = createSavedTab({
+    url: active.url,
+    title: active.title || active.url,
+    favIconUrl: active.favIconUrl || "",
+  });
+  tab.previewKey = previewKeyForUrl(active.url);
+  group.tabs.push(tab);
+  await upsertGroup(group);
+  rerender();
+}
+
+/**
+ * Toggle a tab's done state from a compact preview row, persist, and repaint.
+ * @param {import("../lib/models.js").TabGroup} group The owning group.
+ * @param {import("../lib/models.js").SavedTab} tab The tab.
+ * @param {boolean} done The new done state.
+ * @returns {Promise<void>}
+ */
+async function toggleTabDone(group, tab, done) {
+  tab.done = done;
   await upsertGroup(group);
   rerender();
 }
@@ -721,12 +884,28 @@ function renderGroupCard(group, { archived = false } = {}) {
     right.append(pin, archive, openAll);
   }
 
-  const previews = renderPreviewStrip(group);
-  header.appendChild(previews);
+  // Thumbnails get the collapsed preview strip; compact/minimal styles get an
+  // actual list of tab rows (favicon + title) instead.
+  if (settings.previewStyle === "thumb") {
+    header.appendChild(renderPreviewStrip(group));
+  } else {
+    header.appendChild(renderCompactTabList(group));
+  }
   header.addEventListener("click", () => openGroupDetail(group.id));
 
   card.append(header);
   return card;
+}
+
+/**
+ * Build a vertical list of a group's tabs as compact favicon + title rows,
+ * reusing the switcher's compact tile. Used by list-view cards when the preview
+ * style is "compact" or "minimal".
+ * @param {import("../lib/models.js").TabGroup} group The group.
+ * @returns {HTMLElement} The list container.
+ */
+function renderCompactTabList(group) {
+  return buildTabTiles(group, tileGridClass(), "group-tablist");
 }
 
 /**

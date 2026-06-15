@@ -7,7 +7,7 @@
  */
 
 import { STORAGE_KEYS, DEFAULT_SETTINGS } from "../config/constants.js";
-import { getGroup, getGroups, upsertGroup, isAutoArchivable } from "../lib/storage.js";
+import { getGroup, getGroups, upsertGroup, isAutoArchivable, getSettings } from "../lib/storage.js";
 import { scheduleReminders, clearReminders, parseAlarmName } from "../lib/reminders.js";
 import { putPreview, previewKeyForUrl, compressPreview } from "../lib/previews.js";
 
@@ -71,6 +71,10 @@ function isCapturable(url) {
 async function captureActiveTab(windowId) {
   let stage = "query";
   try {
+    // Respect the user's opt-out: skip all capture when previews are disabled.
+    const settings = await getSettings();
+    if (!settings.capturePreviews) return;
+
     const [tab] = await chrome.tabs.query({ active: true, windowId });
     if (!tab || !isCapturable(tab.url)) return;
 

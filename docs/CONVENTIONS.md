@@ -17,8 +17,8 @@ The project is flat (no `src/` wrapper):
   helpers live in `lib/format.js` — don't re-implement them per surface.
 - **`background/`** — the service worker and anything that only runs in the
   background context.
-- **`popup/`, `options/`** — UI surfaces. Each holds its own `.html`, `.css`,
-  and `.js`.
+- **`popup/`, `modal/`, `options/`** — UI surfaces. Each holds its own `.html`,
+  `.css`, and `.js`.
 - **`docs/`** — project documentation (this file, PLAN, ARCHITECTURE, CHANGELOG).
 - **`icons/`** — toolbar/store icons.
 

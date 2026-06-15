@@ -5,6 +5,53 @@ we're building and *why*, see [`PLAN.md`](./PLAN.md).
 
 ---
 
+## Tech stack
+
+- **Manifest V3** WebExtension (Chrome · Brave · Opera GX); service worker
+  declared `"type": "module"`.
+- **Vanilla JS** (ES modules) with **JSDoc** typedefs — no framework, no build.
+- **`chrome.storage.local`** for settings + groups; **IndexedDB** for preview
+  blobs; **`OffscreenCanvas`** for preview compression.
+
+No compile step — load the folder straight into the browser. See
+[Why no build step](#why-no-build-step).
+
+---
+
+## Project structure
+
+```
+tabbit/
+├── manifest.json              Extension config, permissions, entry points
+├── README.md
+├── config/
+│   ├── constants.js           Modes, group colors, defaults, storage keys
+│   └── tokens.css             Design system (CSS variables)
+├── lib/
+│   ├── models.js              Data shapes + factory functions
+│   ├── storage.js             chrome.storage.local CRUD + export/import + archive
+│   ├── reminders.js           Reminder-time math + alarm helpers
+│   ├── previews.js            IndexedDB cache + WebP compression + LRU eviction
+│   └── format.js              Shared display helpers (dates, host, escaping)
+├── background/
+│   └── service-worker.js      Coordinator: capture, alarms, auto-archive, messages
+├── popup/
+│   ├── popup.html · popup.css · popup.js     List + switcher views, create form
+├── modal/
+│   ├── modal.html · modal.css · modal.js     Group-detail page (3-col + dock)
+├── options/
+│   ├── options.html · options.css · options.js   Settings + backup
+├── docs/
+│   ├── PLAN.md                Spec & decisions (read this first)
+│   ├── ARCHITECTURE.md        Module responsibilities & data flow (this file)
+│   ├── CONVENTIONS.md         Coding & documentation conventions
+│   └── CHANGELOG.md           Version history
+└── icons/
+    └── icon16.png · icon48.png · icon128.png
+```
+
+---
+
 ## The three contexts
 
 A browser extension runs code in separate, isolated contexts. Ours has three:
@@ -14,11 +61,12 @@ A browser extension runs code in separate, isolated contexts. Ours has three:
    messages from the UI, tab activity) and reacts. It spins up when needed and
    goes idle otherwise, so durable state always lives in storage.
 
-2. **UI surfaces** — normal web pages with a DOM. We have two:
+2. **UI surfaces** — normal web pages with a DOM. We have three:
    - `popup/` — the toolbar popup: the group list and the create-group form.
    - `modal/` — the group-detail page, opened in its own browser tab via
      `chrome.tabs.create({ url: chrome.runtime.getURL("modal/modal.html?…") })`.
-     A future `options/` would be a third.
+   - `options/` — the settings page (`options_ui`, opens in a tab): preview
+     capture toggle, clear cache, modal density, and export / import.
 
 3. **Shared libraries** (`lib/`, `config/`) — plain ES modules imported by both
    of the above. No context of their own; just reusable logic and values.
@@ -39,9 +87,10 @@ UI communicate by **message passing** (`chrome.runtime.sendMessage`).
 | `lib/reminders.js` | Reminder-time math, alarm create/clear | worker, UI |
 | `lib/previews.js` | IndexedDB screenshot cache: URL keys, pinning, size cap, `compressPreview` | UI, worker |
 | `lib/format.js` | Shared display helpers (`formatDate`, `relativeTime`, `hostOf`, `escapeHtml`, `safeHref`) | UI |
-| `background/service-worker.js` | Event wiring; browse-time capture + compression; hourly auto-archive sweep; `OPEN_GROUP_MODAL` | — (entry point) |
-| `popup/popup.js` | List + switcher views, create form, export/import, archive UI; clicking a card sends `OPEN_GROUP_MODAL` | — (entry point) |
+| `background/service-worker.js` | Event wiring; browse-time capture + compression (skipped when `capturePreviews` is off); hourly auto-archive sweep; `OPEN_GROUP_MODAL` | — (entry point) |
+| `popup/popup.js` | List + switcher views, create form, preview-density toggle, archive UI; clicking a card sends `OPEN_GROUP_MODAL` | — (entry point) |
 | `modal/modal.js` | The group-detail page (3-column + sticky dock). Reads `?groupId=…` and persists every change through `lib/`. | — (entry point) |
+| `options/options.js` | Settings page: capture toggle, clear cache, modal density, export / import | — (entry point) |
 
 ---
 
@@ -53,7 +102,9 @@ UI communicate by **message passing** (`chrome.runtime.sendMessage`).
   small WebP thumbnails. Sole gatekeeper: `lib/previews.js`. Keyed by URL,
   size-capped (~20 MB), with pinning so grouped tabs' previews survive eviction.
 - **`localStorage`** — cosmetic UI preferences only (active left tab, popup view
-  mode, collapsed sections). Never domain data.
+  mode, collapsed sections, the Done dropdown's open state). Never domain data.
+  Behavior settings (default mode + count, preview capture, preview/tab
+  densities) are domain settings and live in `chrome.storage.local`.
 
 ---
 
@@ -134,8 +185,8 @@ The "tabbit-maintenance" alarm is distinguished from reminder alarms in
 ### Backup
 
 ```
-popup → exportData()  → JSON { kind, version, settings, groups }  → download
-popup → importData(json) → normalize + merge by id (imported wins) → storage
+options → exportData()  → JSON { kind, version, settings, groups }  → download
+options → importData(json) → normalize + merge by id (imported wins) → storage
 ```
 Preview blobs are not exported; they regenerate on next visit.
 
@@ -181,3 +232,46 @@ The project is plain ES modules loaded directly by the browser. That keeps the
 feedback loop tight for learning: edit a file, reload the extension, see the
 change — no bundler, transpiler, or `node_modules` in between. TypeScript or
 bundling would be a deliberate future step, not a starting assumption.
+
+---
+
+## Manifest V3 constraints
+
+These shape much of the design above:
+
+- **Service workers aren't persistent** — durable state lives in storage, never
+  in module-level variables.
+- **UI surfaces reload every time they open** — they re-read storage on open.
+- **Contexts talk by message passing** — the popup/modal and worker can't call
+  each other's functions.
+- **The extension APIs are async** — `async`/`await` throughout.
+
+---
+
+## Key APIs used
+
+| API | What it does here |
+|---|---|
+| `chrome.tabs` | Query open tabs; create, close, and screenshot them |
+| `chrome.tabs.captureVisibleTab` | Capture the active tab for previews |
+| `chrome.alarms` | Schedule reminders + the hourly auto-archive sweep |
+| `chrome.storage.local` | Persist settings and the groups list |
+| `chrome.notifications` | Show desktop notifications when reminders fire |
+| `chrome.windows` | Detect window focus changes to trigger capture |
+| `chrome.runtime.sendMessage` | Popup/modal ask the worker to schedule/clear alarms or open the detail page |
+| `IndexedDB` | Store preview thumbnails (and total their size) |
+| `OffscreenCanvas` | Downscale + WebP-encode previews before storage |
+
+---
+
+## Design system
+
+The look is defined once in `config/tokens.css` (CSS variables) and mirrored in
+`config/constants.js` where JS needs the same values (e.g. group colors). See
+[`CONVENTIONS.md`](./CONVENTIONS.md#ui) for the UI rules that go with it.
+
+- **Accent:** indigo `#6366F1` (reserved for the UI, so it isn't a group color;
+  white text sits on it).
+- **Surfaces:** near-black, layered — `#0D0D0D` → `#161618` → `#1E1E22`.
+- **Type:** Geist for the UI, Geist Mono for numbers, dates, URLs, cache sizes.
+- **Feel:** soft rounded corners, hairline borders, roomy spacing, thin icons.
