@@ -87,7 +87,26 @@ export const ACCENT = "#6366F1";
 export const DEFAULT_SETTINGS = {
   defaultMode: MODES.consistency.key,
   defaultReminderCount: 3,
+  // How tab previews render. "thumb": image thumbnails. "compact": favicon +
+  // title + metadata rows. "minimal": favicon + title only (one line), with the
+  // metadata revealed on hover.
+  previewStyle: "thumb",
+  // When false, the service worker stops capturing page screenshots as you
+  // browse — saves storage at the cost of image thumbnails.
+  capturePreviews: true,
+  // Modal (group-detail) tab list density: "thumb" (image cards), "compact"
+  // (favicon + title + meta), or "minimal" (favicon + title only, meta on
+  // hover). Optionally lay non-thumb cards out two-per-row.
+  modalTabStyle: "thumb",
+  modalTwoColumn: false,
 };
+
+/**
+ * Preview styles in cycle order, used by the popup's preview-style toggle.
+ * @readonly
+ * @type {ReadonlyArray<"thumb"|"compact"|"minimal">}
+ */
+export const PREVIEW_STYLES = ["thumb", "compact", "minimal"];
 
 /**
  * Keys used in `chrome.storage.local`.

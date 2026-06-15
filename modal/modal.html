@@ -64,26 +64,6 @@
             </div>
           </div>
           <button id="m-save-edits" class="btn-primary m-save-btn">Save changes</button>
-
-          <div class="panel-divider"></div>
-          <span class="subsection-label">Group controls</span>
-          <div class="controls-row">
-            <button id="m-pin-toggle" class="control-btn">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>
-              <span id="m-pin-label">Pin group</span>
-            </button>
-            <button id="m-mark-all" class="control-btn">Mark all done</button>
-          </div>
-          <label class="field" style="margin-bottom: 0;">
-            <span class="field-label">Sort tabs</span>
-            <select id="m-sort" class="select">
-              <option value="manual">Manual order</option>
-              <option value="added-desc">Newest first</option>
-              <option value="added-asc">Oldest first</option>
-              <option value="title">Title (A–Z)</option>
-              <option value="host">Host (A–Z)</option>
-            </select>
-          </label>
         </div>
 
         <!-- Panel: Info -->
@@ -103,6 +83,12 @@
           <span>Tabs</span>
           <span class="col-title-right">
             <span id="m-tabs-count" class="mono"></span>
+            <button type="button" id="m-style-toggle" class="col-add-btn" title="Tab list density">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+            </button>
+            <button type="button" id="m-twocol-toggle" class="col-add-btn" title="Two-column layout">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="7" height="16" rx="1"/><rect x="14" y="4" width="7" height="16" rx="1"/></svg>
+            </button>
             <button type="button" id="m-add-toggle" class="col-add-btn" title="Add a tab" aria-label="Add a tab">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
             </button>
@@ -112,12 +98,28 @@
           <input type="url" id="m-add-url" placeholder="https://…" class="mono" />
           <button id="m-add-btn" class="btn-primary">Add</button>
         </div>
-        <div class="tabs-search">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-          <input type="text" id="m-search" placeholder="Filter by title, host, or URL…" autocomplete="off" />
-          <button type="button" id="m-search-clear" class="tabs-search-clear" title="Clear" hidden>
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-          </button>
+        <div class="mid-toolbar">
+          <div class="tabs-search">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+            <input type="text" id="m-search" placeholder="Filter by title, host, or URL…" autocomplete="off" />
+            <button type="button" id="m-search-clear" class="tabs-search-clear" title="Clear" hidden>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+          <div class="mid-controls">
+            <button id="m-pin-toggle" class="control-btn" title="Pin this group">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>
+              <span id="m-pin-label">Pin group</span>
+            </button>
+            <button id="m-mark-all" class="control-btn" title="Mark all tabs done">Mark all</button>
+            <select id="m-sort" class="select" title="Sort tabs" aria-label="Sort tabs">
+              <option value="manual">Manual order</option>
+              <option value="added-desc">Newest first</option>
+              <option value="added-asc">Oldest first</option>
+              <option value="title">Title (A–Z)</option>
+              <option value="host">Host (A–Z)</option>
+            </select>
+          </div>
         </div>
         <div id="m-dupes" class="dupe-banner" hidden></div>
         <div id="m-tabs" class="tabs-stack"></div>

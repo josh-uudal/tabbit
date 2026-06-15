@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <main class="opt">
+    <header class="opt-head">
+      <span class="brand-dot"></span>
+      <h1 class="opt-title">Tabbit settings</h1>
+      <button id="opt-close" class="opt-close" title="Close tab" aria-label="Close tab">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </header>
+
+    <section class="opt-card">
+      <h2 class="opt-card-title">Previews</h2>
+
+      <label class="opt-row" for="opt-capture">
+        <span class="opt-row-text">
+          <span class="opt-row-label">Capture page previews</span>
+          <span class="opt-row-desc">Saves a small screenshot of each page as you browse, used as the thumbnail. Turn off to save storage — tabs then show the site logo and title instead.</span>
+        </span>
+        <span class="switch">
+          <input type="checkbox" id="opt-capture" />
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+        </span>
+      </label>
+
+      <div class="opt-divider"></div>
+
+      <div class="opt-row">
+        <span class="opt-row-text">
+          <span class="opt-row-label">Preview cache</span>
+          <span class="opt-row-desc">Cached thumbnails currently use <strong id="opt-cache-total" class="mono">…</strong>. Clearing removes all stored previews; they re-capture as you revisit pages (when capture is on).</span>
+        </span>
+        <button id="opt-clear" class="opt-btn">Clear now</button>
+      </div>
+    </section>
+
+    <section class="opt-card">
+      <h2 class="opt-card-title">Backup</h2>
+
+      <div class="opt-row">
+        <span class="opt-row-text">
+          <span class="opt-row-label">Export / import</span>
+          <span class="opt-row-desc">Export all groups and settings to a JSON file, or import a backup (merged into your existing groups). Preview images aren't included — they re-capture as you browse.</span>
+        </span>
+        <span class="opt-actions">
+          <button id="opt-export" class="opt-btn">Export</button>
+          <button id="opt-import" class="opt-btn">Import</button>
+          <input type="file" id="opt-import-file" accept="application/json,.json" hidden />
+        </span>
+      </div>
+    </section>
+
+    <div id="opt-toast" class="opt-toast" role="status" aria-live="polite" hidden></div>
+  </main>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

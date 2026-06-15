@@ -6,10 +6,49 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Options page** (`options/` — html + css + js), opened from a gear in the
+  popup header and wired into the manifest (`options_ui`). Holds: a **capture
+  previews** toggle, **preview cache** size + **Clear now**, the modal **tab-list
+  density** + **two-column** settings, **export / import** (moved here), and a
+  **close-tab** button.
+- **Preview density in the popup** — a header toggle cycles **thumbnails →
+  compact → minimal**; both list and switcher honor it. Minimal shows favicon +
+  title only, with the metadata in the row's tooltip. The toggle styling gets
+  bolder as it gets more compact.
+- **Tab-list density in the modal** — the middle column gets the same
+  thumbnails → compact → minimal cycle plus an optional **two-column** layout,
+  toggled from the column header.
+- **Done dropdown** in the popup — completed tabs collapse into a "Done (N)"
+  section, collapsed by default.
+- **Switcher actions** — **Add current tab** to the selected group, a trailing
+  **+** chip to create a group, and **pin / archive** in the panel header.
+- **Add-by-URL fetches the page title** instead of storing the raw link.
+- New settings: `previewStyle`, `capturePreviews`, `modalTabStyle`,
+  `modalTwoColumn`.
+
+### Changed
+- **Switcher is the default popup view** (a saved "list" choice is respected).
+- **Group controls** (pin / mark-all / sort) moved from the modal's Edit panel
+  into the **middle-column toolbar beside the search box**.
+- **Info** is the default left tab in the modal.
+- **Export / import** moved from the popup header to the options page; the cache
+  total now sits beside the settings gear.
+- **Detail-pane title and URL truncate at 100 chars** (full value in tooltip).
+- Layout polish: right column narrowed (420 → 360 px), roomier modal padding,
+  the bottom dock restyled as an inset card, a more prominent done checkbox,
+  more legible section counts, and single-row tab-card metadata.
+
+### Fixed
+- "Save changes" could stick on "Saved" after rapid clicks (the flash now
+  records the true label once and restores reliably).
+- Compact rows' borders vanished on hover (`--border` equals `--bg-card`); now
+  use `--border-strong` / borderless rows.
+- Two-column modal columns were unequal when a title was long — tracks are now
+  `minmax(0, 1fr)` with `min-width: 0` cards.
+
 ### Planned
-- "Clear cache" control in the UI
 - Custom themed date/time picker
-- Wire the options page (defaults for mode + reminder count)
 - Apply the themed stepper + vertical mode picker to the popup create form
 - Browser verification pass (everything is currently `node --check`-clean only)
 

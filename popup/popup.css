@@ -139,6 +139,13 @@ body {
   color: var(--text-secondary); cursor: pointer;
 }
 .btn-icon:hover { background: var(--bg-hover); color: var(--text-primary); }
+.btn-icon.is-active { background: var(--accent-soft); color: var(--accent); }
+/* The preview-style toggle reads progressively bolder as it gets more compact:
+   a soft tint at "compact", a full accent fill at the most-compact "minimal". */
+.btn-icon[data-style="minimal"] {
+  background: var(--accent); color: var(--on-accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
 
 .field { display: block; margin-bottom: var(--space-4); }
 .field-row { display: flex; gap: var(--space-3); margin-bottom: 0; }
@@ -254,7 +261,7 @@ input::placeholder { color: var(--text-faint); }
 /* --- Switcher view --- */
 html.mode-switcher, html.mode-switcher body { width: 560px; }
 
-.sw-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: var(--space-2) var(--space-1) var(--space-3); }
+.sw-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: var(--space-2) var(--space-1) var(--space-3); }
 .sw-chip {
   display: flex; align-items: center; gap: 7px;
   background: var(--bg-card); border: 0.5px solid var(--border-strong);
@@ -265,13 +272,21 @@ html.mode-switcher, html.mode-switcher body { width: 560px; }
 .sw-chip.is-active { border-color: var(--accent); background: var(--accent-soft); color: var(--text-primary); }
 .sw-chip-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 .sw-chip-caret { color: var(--text-tertiary); flex: none; }
+/* Trailing "+" chip — square, icon-only, for creating a new group. */
+.sw-chip-add { padding: 7px 9px; color: var(--text-tertiary); }
+.sw-chip-add svg { display: block; }
 
 .sw-panel { background: var(--bg-surface); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); }
 .sw-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
-.sw-head-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* Identity (color + name) on top; stats on a quiet subline below, so the row
+   isn't crammed with name + badges + stats + buttons all at once. */
+.sw-head-id { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sw-head-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .sw-head-name { font-size: 15px; font-weight: 500; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sw-head-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-tertiary); }
 .sw-head-sep { color: var(--text-faint); }
-.sw-head-done { font-size: 11px; color: var(--text-tertiary); }
+.sw-head-done { color: var(--text-tertiary); }
+.sw-head-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 .sw-expand {
   display: flex; align-items: center; gap: 6px; flex: none;
   font-family: var(--font-ui); font-size: 12px; font-weight: 500; color: var(--text-secondary);
@@ -304,4 +319,54 @@ html.mode-switcher, html.mode-switcher body { width: 560px; }
 .sw-tile-title { font-size: 12.5px; font-weight: 500; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
 .sw-tile.done .sw-tile-title { text-decoration: line-through; }
 .sw-tile-meta { font-size: 11px; color: var(--text-tertiary); }
+
+/* Compact previews: a dense, borderless list of short favicon + title rows
+   instead of the image-thumbnail grid (no card chrome, just a hover highlight). */
+.sw-tiles.is-compact { grid-template-columns: 1fr; gap: 1px; }
+.sw-tile-compact {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: 4px 6px; overflow: hidden;
+  background: transparent; border-color: transparent;
+  border-radius: var(--radius-sm);
+}
+.sw-tile-compact:hover { background: var(--bg-card); border-color: transparent; }
+.sw-tile-check { margin: 0; }
+.sw-tile-compact .sw-tile-cfav {
+  width: 16px; height: 16px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 4px; object-fit: contain;
+}
+.sw-tile-compact .sw-tile-cfav-fallback { color: var(--text-tertiary); }
+.sw-tile-compact .sw-tile-info { padding: 0; min-width: 0; flex: 1; }
+.sw-tile-compact .sw-tile-title { font-size: 12.5px; margin-bottom: 0; }
+.sw-tile-compact .sw-tile-meta {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* Minimal: a single title row; the metadata lives in the row's tooltip. */
+.sw-tiles.is-minimal .sw-tile-compact { padding: 2px 6px; }
+.sw-tiles.is-minimal .sw-tile-meta { display: none; }
+
+/* Compact/minimal tab list rendered inside a list-view group card (replacing
+   the thumbnail strip). */
+.group-tablist { padding: 0 var(--space-3) var(--space-3); }
+
+/* Collapsible "Done" dropdown that hides completed tabs. */
+.sw-done { margin-top: var(--space-2); }
+.sw-done-head {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  background: transparent; border: none; cursor: pointer;
+  padding: var(--space-2) var(--space-1); color: var(--text-tertiary);
+  font-family: var(--font-ui);
+}
+.sw-done-head:hover { color: var(--text-secondary); }
+.sw-done-chevron { transition: transform 0.15s ease; flex: none; }
+.sw-done.is-collapsed .sw-done-chevron { transform: rotate(-90deg); }
+.sw-done-label { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+.sw-done-count {
+  margin-left: auto; font-size: 11px; color: var(--text-primary);
+  background: var(--bg-hover); border: 0.5px solid var(--border-strong);
+  border-radius: 999px; padding: 1px 8px;
+}
+.sw-done-body { margin-top: var(--space-1); }
+.sw-done.is-collapsed .sw-done-body { display: none; }
 

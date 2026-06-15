@@ -68,21 +68,24 @@ from the group. It's a **3-column layout**:
 
 - **Left** — a **tabbed panel**:
   - *Edit* — name / color / deadline / reminders (themed stepper, 0–10) / mode
-    (vertical picker) / tags, **Save changes**, and **group controls**
-    (pin, mark-all-done, sort).
+    (vertical picker) / tags, and **Save changes**.
   - *Info* — the **reminder calendar** + exact reminder times, and **stats**
     (created, tabs, done, with-notes, last-opened, cache). Info is the default
     tab; the panel renders lazily (only when visible) to avoid scanning the
     preview cache on every action.
-- **Middle** — the tab list with a **search/filter** box and a **+ add-tab**
-  row, split into collapsible **In progress** / **Done** sections. Each card:
-  preview, title, host, *saved / last-opened* metadata, note marker, done
-  checkbox, **open-in-new-tab** shortcut, and a drag grip (drag **or** ↑/↓ to
-  reorder, in-progress + manual order only). Duplicate URLs surface a **merge**
-  banner (undoable). Hovering a card previews it on the right; clicking locks it.
+- **Middle** — the tab list. A toolbar holds the **search/filter** box beside the
+  **group controls** (pin, mark-all-done, sort); the column header carries a
+  **density** toggle (thumbnails → compact → minimal), an optional **two-column**
+  layout toggle, and a **+ add-tab** row. The list splits into collapsible
+  **In progress** / **Done** sections. Each card: preview/favicon, title, host,
+  *saved / last-opened* metadata, note marker, done checkbox,
+  **open-in-new-tab** shortcut, and a drag grip (drag **or** ↑/↓ to reorder,
+  in-progress + manual order only). Duplicate URLs surface a **merge** banner
+  (undoable). Hovering a card previews it on the right; clicking locks it.
 - **Right** — the selected (or hovered) tab's detail: big preview, clickable
   (scheme-checked) URL, **auto-resizing note**, meta, and labelled **Open /
-  Remove** actions anchored to the bottom (remove is undoable).
+  Remove** actions anchored to the bottom (remove is undoable). The title and URL
+  are truncated to 100 characters (the full value stays in the tooltip / link).
 
 A **sticky bottom dock** spans the page: progress %, a **live time-left
 countdown** (seconds inside the final hour; tone escalates), **Open all**, and a
@@ -130,6 +133,10 @@ overflows, the oldest **unpinned** previews are evicted. A group's previews are
 **pinned** on creation so they survive, and unpinned when the group or tab is
 removed (deferred during an undo window).
 
+Capture can be turned **off** in the options page (`capturePreviews: false`) to
+save storage; the UI then falls back to favicon + title everywhere. A
+**Clear now** action wipes the IndexedDB cache on demand.
+
 ### 6. Tags, archiving, backup, and popup views
 
 - **Tags** — free-form labels on a group (`TabGroup.tags`), edited in the modal
@@ -140,12 +147,27 @@ removed (deferred during an undo window).
   collapsible **Archived** section and can be restored.
 - **Export / import** — all groups + settings serialize to a JSON backup
   (`exportData` / `importData`); preview blobs are excluded and regenerate on
-  next visit. Import merges by id (imported wins) unless `replace` is set.
+  next visit. Import merges by id (imported wins) unless `replace` is set. The
+  buttons live in the **options page**.
 - **Popup views** — a **list** layout and a **switcher** layout (group chips +
   preview-tile grid), toggled in the header and remembered in `localStorage`.
+  **Switcher is the default.** Both layouts honor a **preview density** setting
+  (thumbnails → compact → minimal, cycled from the header). Completed tabs
+  collapse into a **Done** dropdown. The switcher panel can **add the current
+  browser tab**, create a new group (trailing **+** chip), and **pin / archive**
+  the selected group.
 
-UI preferences (active left tab, popup view, collapsed sections) persist in
-`localStorage`; they're cosmetic, so they don't belong in `chrome.storage`.
+### 7. Settings & the options page
+
+`options.html` (opened from a gear in the popup header, `options_ui` in the
+manifest) holds the user-configurable settings: default mode + reminder count,
+the **preview-capture** toggle and **Clear cache** action, the modal
+**tab-list density** + **two-column** layout, and **export / import**.
+
+UI preferences (active left tab, popup view, collapsed sections, the Done
+dropdown's open state) persist in `localStorage`; they're cosmetic, so they don't
+belong in `chrome.storage`. Behavior settings (default mode + count, preview
+capture, preview/tab densities) live in `chrome.storage.local` via `Settings`.
 
 ---
 
@@ -157,6 +179,10 @@ See `lib/models.js` for the factory functions and JSDoc typedefs.
 Settings {
   defaultMode: "consistency" | "procrastinator" | "quick"
   defaultReminderCount: number
+  previewStyle: "thumb" | "compact" | "minimal"      // popup preview density
+  capturePreviews: boolean                            // screenshot tabs as you browse
+  modalTabStyle: "thumb" | "compact" | "minimal"      // modal tab-list density
+  modalTwoColumn: boolean                             // two-per-row modal cards
 }
 
 TabGroup {
@@ -232,13 +258,15 @@ tabbit/
 ├── popup/
 │   ├── popup.html
 │   ├── popup.css
-│   └── popup.js             List + switcher views, create form, export/import
+│   └── popup.js             List + switcher views, create form, preview density
 ├── modal/
 │   ├── modal.html
 │   ├── modal.css
 │   └── modal.js             Group-detail page: 3-column layout + sticky dock
 ├── options/
-│   └── options.html         Settings page (stub, not yet wired)
+│   ├── options.html
+│   ├── options.css
+│   └── options.js           Settings: capture toggle, clear cache, density, backup
 ├── docs/                    PLAN, ARCHITECTURE, CONVENTIONS, CHANGELOG
 └── icons/                   icon16/48/128.png
 ```
@@ -274,12 +302,14 @@ they can `import` from `lib/` and `config/`.
 8. ~~Reminder calendar + exact times; live countdown~~ — done.
 9. ~~Switcher popup view~~ — done (the second layout from the mockups).
 10. ~~Preview compression~~ — done (downscale + WebP before storage).
-11. **Clear-cache control** — surface `clearCache()` in the UI.
-12. **Custom date picker** — themed replacement for the native one.
-13. **Options page** — wire `options.html` to edit default mode + reminder count.
-14. **Popup create-form parity** — apply the themed stepper + vertical mode
+11. ~~Clear-cache control~~ — done (in the options page).
+12. ~~Options page~~ — done (capture toggle, clear cache, modal density, backup).
+13. ~~Preview density~~ — done (popup + modal thumbnails → compact → minimal,
+    two-column modal, Done dropdown).
+14. **Custom date picker** — themed replacement for the native one.
+15. **Popup create-form parity** — apply the themed stepper + vertical mode
     picker (the popup form still uses native controls).
-15. **Browser verification** — exercise the flows in a real browser (so far
+16. **Browser verification** — exercise the flows in a real browser (so far
     validated by `node --check` only).
 
 ---
