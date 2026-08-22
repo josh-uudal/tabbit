@@ -50,7 +50,6 @@ html, body {
   gap: var(--space-4);
 }
 .opt-row.is-disabled { opacity: 0.45; }
-.switch input:disabled { cursor: default; }
 .opt-row-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .opt-row-label { font-size: 13px; font-weight: 500; color: var(--text-primary); }
 .opt-row-desc { font-size: 12px; line-height: 1.5; color: var(--text-tertiary); }
@@ -58,23 +57,11 @@ html, body {
 
 .opt-divider { height: 0.5px; background: var(--border); margin: var(--space-4) 0; }
 
-/* Toggle switch */
-.switch { position: relative; flex: none; display: inline-flex; }
-.switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.switch-track {
-  width: 38px; height: 22px; border-radius: 999px;
-  background: var(--bg-card); border: 0.5px solid var(--border-strong);
-  display: flex; align-items: center; padding: 2px;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-.switch-thumb {
-  width: 16px; height: 16px; border-radius: 50%;
-  background: var(--text-tertiary);
-  transition: transform 0.15s ease, background 0.15s ease;
-}
-.switch input:checked + .switch-track { background: var(--accent); border-color: var(--accent); }
-.switch input:checked + .switch-track .switch-thumb { transform: translateX(16px); background: var(--on-accent); }
-.switch input:focus-visible + .switch-track { box-shadow: 0 0 0 3px var(--accent-soft); }
+/* The switch itself lives in tokens.css — it is shared with the popup and the
+   group-detail page. The options page renders it slightly larger. */
+.opt-row .switch-track { width: 38px; height: 22px; }
+.opt-row .switch-thumb { width: 16px; height: 16px; }
+.opt-row .switch input:checked + .switch-track .switch-thumb { transform: translateX(16px); }
 
 .opt-actions { display: flex; gap: var(--space-2); flex: none; }
 .opt-btn {

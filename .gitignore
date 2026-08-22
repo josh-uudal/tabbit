@@ -1,0 +1,14 @@
+# Local agent/editor state
+.claude/
+.vscode/
+.idea/
+docs/*.md
+
+# Scratch files — the harness under test/ is the committed one
+*.tmp.html
+*.tmp.js
+
+# OS noise
+Thumbs.db
+desktop.ini
+.DS_Store

@@ -1,19 +1,26 @@
 /* Popup — imports the shared design system, then layers popup-specific styles. */
 @import url("../config/tokens.css");
 
-/* Lock the popup window width on <html> so the scrollbar appearing inside
-   doesn't reflow the popup itself. The .app wrapper is the only scroll
-   container. */
+/* One fixed width. The popup used to resize itself (380 ↔ 560) when you
+   toggled layouts, which made the window jump under the cursor; there is one
+   layout now, so there is one width. Locked on <html> so a scrollbar appearing
+   inside doesn't reflow the popup — .app is the only scroll container. */
 html {
-  width: 380px;
+  width: 560px;
   overflow: hidden;
 }
 body {
-  width: 380px;
+  width: 560px;
   margin: 0;
   overflow: hidden;
 }
 
+/* .app is the popup's only scroll container — which also makes it the clipping
+   box for anything absolutely positioned inside it, the header's popovers
+   included. A popover taller than the current list would be cut off here, so
+   popup.js reserves a min-height on this element while one is open (see
+   reserveRoomFor); growing the document is what lets the popup window resize
+   to fit. Keep that in mind before changing overflow or max-height. */
 .app {
   padding: 0;
   max-height: 580px;
@@ -35,32 +42,77 @@ body {
   border-bottom: 0.5px solid var(--border);
 }
 .brand { display: flex; align-items: center; gap: var(--space-2); }
-.brand-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+/* The icon already carries a dark rounded plate, so it needs no frame of its
+   own — only a matching corner radius so it doesn't read as a pasted-in sticker. */
+.brand-logo { width: 18px; height: 18px; flex: none; border-radius: 5px; display: block; }
 .brand-name { font-size: 14px; font-weight: 500; color: var(--text-primary); }
 .cache-total { font-size: 11px; color: var(--text-tertiary); }
 
 .section-label { font-size: 11px; color: var(--text-tertiary); letter-spacing: 0.04em; }
 
-/* --- List view --- */
 .view { padding: var(--space-3) var(--space-3) var(--space-4); }
-.list-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: var(--space-2) var(--space-1) var(--space-3);
-}
 .btn-new {
   display: flex; align-items: center; gap: 6px;
   font-family: var(--font-ui); font-size: 12px; font-weight: 500;
-  color: var(--accent); background: transparent;
+  color: var(--accent-text); background: transparent;
   border: 0.5px solid var(--border-strong); border-radius: var(--radius-sm);
   padding: 5px 10px; cursor: pointer;
 }
 .btn-new:hover { background: var(--bg-card); }
-.list-head-actions { display: flex; align-items: center; gap: 6px; }
-/* The "Save window" quick action is secondary to "New group". */
 .btn-new-ghost { color: var(--text-secondary); }
 .btn-new-ghost:hover { color: var(--text-primary); }
 
-/* --- Group card --- */
+/* --- View control: one button, both axes in a popover ---
+   The button states what you're looking at ("List · Minimal"); the popover
+   shows every option with the live one ticked. Nothing cycles, so no click is
+   ever a guess about what comes next. */
+.view-wrap { position: relative; }
+.btn-view {
+  display: flex; align-items: center; gap: 6px;
+  font-family: var(--font-ui); font-size: 11.5px; font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-sm); padding: 5px 8px; cursor: pointer;
+  white-space: nowrap;
+}
+.btn-view:hover { background: var(--bg-hover); color: var(--text-primary); }
+.btn-view[aria-expanded="true"] { background: var(--bg-hover); color: var(--text-primary); }
+.btn-view svg { flex: none; }
+.btn-view-caret { transition: transform 0.15s ease; }
+.btn-view[aria-expanded="true"] .btn-view-caret { transform: rotate(180deg); }
+
+.view-pop {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 40;
+  min-width: 216px; padding: 6px;
+  background: var(--bg-surface);
+  border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+.view-pop[hidden] { display: none; }
+.view-pop-label {
+  display: block;
+  font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-tertiary); padding: 6px 8px 4px;
+}
+.view-pop-divider { height: 0.5px; background: var(--border); margin: 4px 6px; }
+.view-opt {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%;
+  font-family: var(--font-ui); color: var(--text-secondary);
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  padding: 7px 8px; cursor: pointer; text-align: left;
+}
+.view-opt:hover { background: var(--bg-hover); color: var(--text-primary); }
+.view-opt.is-active { color: var(--text-primary); }
+.view-opt > svg:first-child { flex: none; color: var(--text-tertiary); }
+.view-opt.is-active > svg:first-child { color: var(--accent-text); }
+.view-opt-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.view-opt-text b { font-size: 12.5px; font-weight: 500; }
+.view-opt-text em { font-size: 10.5px; font-style: normal; color: var(--text-tertiary); }
+.view-opt-tick { flex: none; color: var(--accent-text); visibility: hidden; }
+.view-opt.is-active .view-opt-tick { visibility: visible; }
+
+/* --- Group card (list view) --- */
 .group {
   background: var(--bg-surface);
   border: 0.5px solid var(--border);
@@ -68,10 +120,9 @@ body {
   margin-bottom: var(--space-2);
   overflow: hidden;
 }
-.group-header { cursor: pointer; }
-.group-header:hover { background: var(--bg-card); }
 .group-top {
   display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-2);
   padding: var(--space-3) var(--space-3) var(--space-2);
 }
 .group-id { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
@@ -79,32 +130,46 @@ body {
 .group-name {
   font-size: 13px; font-weight: 500; color: var(--text-primary);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: pointer; border-radius: var(--radius-sm); padding: 1px 4px; margin-left: -4px;
 }
+.group-name:hover { background: var(--bg-card); text-decoration: underline; }
 .group-badge {
   font-size: 11px; color: var(--text-tertiary); background: var(--bg-card);
   padding: 2px 8px; border-radius: var(--radius-sm); flex: none;
 }
 .group-right { display: flex; align-items: center; gap: 6px; flex: none; }
 .group-deadline { font-size: 11px; }
-.caret { color: var(--text-tertiary); transition: transform 0.15s ease; display: flex; }
-.group.is-open .caret { transform: rotate(180deg); }
+
+/* The per-group actions are hover furniture: five icons per card, times every
+   group in the list, is a wall of buttons nobody is reading. They keep their
+   width while hidden, so revealing them never shifts the deadline sideways —
+   and pointer-events go with the opacity, so a resting card has no invisible
+   click targets sitting on it. Keyboard users get them via :focus-within. */
+.group-actions {
+  display: flex; align-items: center; gap: 6px; flex: none;
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.group:hover .group-actions,
+.group:focus-within .group-actions { opacity: 1; pointer-events: auto; }
+.caret { transition: transform 0.15s ease; }
+.group:not(.is-open) .caret { transform: rotate(-90deg); }
+.group.is-archived { opacity: 0.72; }
+.group.is-archived:hover { opacity: 1; }
+
+/* The tab rows inside a card — list view always shows them dense, since that
+   is the whole point of the layout. At 560px two columns of rows fit, which
+   doubles how many tabs you can see before scrolling. */
+.group-tablist { padding: 0 var(--space-3) var(--space-3); }
+.group-tablist .sw-tiles.is-compact {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr));
+  gap: 1px var(--space-3);
+}
+
 .tone-success { color: var(--success); }
 .tone-warning { color: var(--warning); }
 .tone-danger  { color: var(--danger); }
-.tone-muted   { color: var(--text-faint); }
-
-.group-meta { padding: 0 var(--space-3) var(--space-2); display: flex; gap: 6px; align-items: center; }
-.group-meta span { font-size: 11px; color: var(--text-tertiary); }
-
-/* collapsed preview strip */
-.previews { padding: 0 var(--space-3) var(--space-3); display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
-.preview {
-  aspect-ratio: 4 / 3; background: var(--bg-card); border-radius: var(--radius-sm);
-  display: flex; align-items: center; justify-content: center; overflow: hidden;
-}
-.preview img.thumb { width: 100%; height: 100%; object-fit: cover; }
-.preview img.favicon { width: 16px; height: 16px; }
-.preview-more { font-size: 10px; color: var(--text-tertiary); }
+.tone-muted   { color: var(--text-tertiary); }
 
 .icon-btn {
   display: flex; align-items: center; justify-content: center;
@@ -115,20 +180,20 @@ body {
 .icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
 .icon-btn.danger:hover { color: var(--danger); }
 
-.detail-actions { display: flex; gap: var(--space-2); margin-top: var(--space-1); }
-.detail-actions button {
-  flex: 1; font-family: var(--font-ui); font-size: 12px; font-weight: 500;
-  padding: 8px; border-radius: var(--radius-md); cursor: pointer;
-}
-.btn-openall { background: var(--accent); border: none; color: var(--on-accent); }
-.btn-openall:hover { background: var(--accent-dim); }
-.btn-delete { background: var(--bg-card); border: 0.5px solid var(--border-strong); color: var(--text-secondary); }
-.btn-delete:hover { color: var(--danger); border-color: var(--danger); }
-
 /* --- Empty state --- */
 .empty { text-align: center; padding: var(--space-6) var(--space-4); }
 .empty p { font-size: 13px; color: var(--text-secondary); }
-.empty-sub { font-size: 12px; color: var(--text-faint); margin-top: 4px; }
+.empty-sub { font-size: 12px; color: var(--text-tertiary); margin-top: 4px; }
+/* The empty state is the only place a first-run user is offered a group, so
+   the button is the primary thing in it — the copy underneath explains the
+   consequence (tabs close) rather than naming a control. */
+.btn-empty-new {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin: var(--space-4) 0 var(--space-3);
+  padding: 7px 14px;
+}
+.btn-empty-new svg { flex: none; }
+.empty-sub strong { font-weight: 500; color: var(--text-secondary); }
 
 /* --- Create form --- */
 .create-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-4); }
@@ -139,19 +204,30 @@ body {
   color: var(--text-secondary); cursor: pointer;
 }
 .btn-icon:hover { background: var(--bg-hover); color: var(--text-primary); }
-.btn-icon.is-active { background: var(--accent-soft); color: var(--accent); }
-/* The preview-style toggle reads progressively bolder as it gets more compact:
-   a soft tint at "compact", a full accent fill at the most-compact "minimal". */
-.btn-icon[data-style="minimal"] {
-  background: var(--accent); color: var(--on-accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
+.btn-icon.is-active { background: var(--accent-soft); color: var(--accent-text); }
 
 .field { display: block; margin-bottom: var(--space-4); }
-.field-row { display: flex; gap: var(--space-3); margin-bottom: 0; }
-.field-row .field { flex: 1; }
+.field-row { display: flex; gap: var(--space-3); margin-bottom: var(--space-4); }
+.field-row .field { flex: 1; margin-bottom: 0; }
 .field-label { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
 .optional { color: var(--text-faint); }
+.tabs-label { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.btn-link {
+  font-family: var(--font-ui); font-size: 11.5px; color: var(--accent-text);
+  background: none; border: none; padding: 0; cursor: pointer;
+}
+.btn-link:hover { text-decoration: underline; }
+/* Armed "close these tabs" state, matching the detail page's two-step delete. */
+.btn-primary.is-armed { background: var(--danger); }
+.btn-primary.is-armed:hover { background: var(--danger); filter: brightness(1.08); }
+
+/* Follow-navigation opt-in */
+.follow-row { display: flex; align-items: flex-start; gap: var(--space-3); cursor: pointer; }
+.follow-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.follow-label { font-size: 12px; color: var(--text-secondary); }
+/* Explanatory copy, not decoration — needs to stay readable. */
+.follow-desc { font-size: 11px; line-height: 1.5; color: var(--text-tertiary); }
+.follow-row .switch { margin-top: 2px; }
 
 input[type="text"],
 input[type="number"],
@@ -165,8 +241,44 @@ input:focus { outline: none; border-color: var(--accent-dim); }
 input::placeholder { color: var(--text-faint); }
 
 .swatches { display: flex; gap: var(--space-2); }
-.swatch { width: 26px; height: 26px; border-radius: var(--radius-sm); cursor: pointer; border: 2px solid transparent; }
+.swatch {
+  width: 26px; height: 26px; padding: 0;
+  border-radius: var(--radius-sm); cursor: pointer; border: 2px solid transparent;
+}
 .swatch.is-active { border-color: var(--text-primary); }
+.swatch:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* Custom number stepper — themed replacement for the native spin buttons,
+   which render light-on-dark and break the look. Mirrors the detail page's
+   stepper so the same setting looks the same on both surfaces. */
+.stepper {
+  display: inline-flex; align-items: stretch;
+  background: var(--bg-card);
+  border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.stepper-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 34px; padding: 0;
+  background: transparent; border: none;
+  color: var(--text-secondary); cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.stepper-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.stepper-btn:active:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.stepper-btn:disabled { color: var(--text-faint); cursor: not-allowed; }
+.stepper-val {
+  width: 40px; box-sizing: border-box;
+  text-align: center; font-size: 13px; color: var(--text-primary);
+  background: transparent; border: none;
+  border-left: 0.5px solid var(--border); border-right: 0.5px solid var(--border);
+  padding: 9px 0; cursor: default;
+}
+/* The popup's generic input:focus paints a border and a ring; inside the
+   stepper the surrounding box owns both, so the field itself stays flat. */
+.stepper-val:focus { outline: none; border-color: transparent; box-shadow: none; }
+.stepper:focus-within { border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
 
 .toggle { display: flex; gap: 4px; }
 .toggle-opt {
@@ -175,7 +287,24 @@ input::placeholder { color: var(--text-faint); }
   border-radius: var(--radius-sm); padding: 7px 10px; cursor: pointer;
 }
 .toggle-opt.is-active { color: var(--on-accent); background: var(--accent); border-color: var(--accent); font-weight: 500; }
-.toggle-modes .toggle-opt { padding: 7px 6px; font-size: 11px; }
+
+/* Mode picker: stack the options so long labels (e.g. "Procrastinator")
+   always have room and never clip against the narrow half-width column. */
+.toggle-modes { flex-direction: column; gap: 4px; }
+.toggle-modes .toggle-opt {
+  display: flex; align-items: center; gap: 8px;
+  text-align: left; padding: 9px 11px; font-size: 12px;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.toggle-modes .toggle-opt::before {
+  content: ""; flex: none;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--text-faint);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.toggle-modes .toggle-opt.is-active::before {
+  background: var(--on-accent); box-shadow: none;
+}
 
 .tab-picker { list-style: none; max-height: 160px; overflow-y: auto; border: 0.5px solid var(--border); border-radius: var(--radius-md); }
 .tab-row {
@@ -187,6 +316,7 @@ input::placeholder { color: var(--text-faint); }
 .tab-row input { accent-color: var(--accent); flex: none; }
 .tab-row img { width: 14px; height: 14px; flex: none; }
 .tab-row span { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab-row-empty { font-size: 12px; color: var(--text-tertiary); cursor: default; justify-content: center; padding: var(--space-4); }
 
 .actions { display: flex; gap: var(--space-2); margin-top: var(--space-5); }
 .btn-ghost, .btn-primary {
@@ -199,8 +329,7 @@ input::placeholder { color: var(--text-faint); }
 .btn-primary:hover { background: var(--accent-dim); }
 .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
 
-.group-progress { color: var(--text-dim); }
-.icon-btn.active { color: var(--accent); }
+.icon-btn.is-active { color: var(--accent-text); }
 
 /* --- Header right cluster (cache total + export/import) --- */
 .header-right { display: flex; align-items: center; gap: var(--space-2); }
@@ -223,7 +352,7 @@ input::placeholder { color: var(--text-faint); }
 /* --- Tags on a group card --- */
 .group-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
 .group-tag {
-  font-size: 10px !important; color: var(--accent) !important;
+  font-size: 10px !important; color: var(--accent-text) !important;
   background: var(--accent-soft); border-radius: var(--radius-sm);
   padding: 1px 6px;
 }
@@ -240,27 +369,12 @@ input::placeholder { color: var(--text-faint); }
 .archived-chevron { transition: transform 0.15s ease; flex: none; }
 .archived-head.is-open .archived-chevron { transform: rotate(90deg); }
 #archived-count {
-  font-size: 10px; color: var(--text-faint);
+  font-size: 10px; color: var(--text-tertiary);
   background: var(--bg-card); border-radius: 999px; padding: 1px 7px;
 }
-.archived-groups { margin-top: var(--space-2); }
-.group.is-archived { opacity: 0.72; }
-.group.is-archived:hover { opacity: 1; }
+.archived-chips { padding-top: 0; }
 
-/* --- View-mode toggle (list / switcher) --- */
-.view-toggle { display: flex; gap: 2px; background: var(--bg-card); border-radius: var(--radius-sm); padding: 2px; }
-.view-toggle-btn {
-  display: flex; align-items: center; justify-content: center;
-  width: 26px; height: 24px; padding: 0;
-  background: transparent; border: none; border-radius: 4px;
-  color: var(--text-tertiary); cursor: pointer;
-}
-.view-toggle-btn:hover { color: var(--text-secondary); }
-.view-toggle-btn.is-active { background: var(--bg-surface); color: var(--text-primary); }
-
-/* --- Switcher view --- */
-html.mode-switcher, html.mode-switcher body { width: 560px; }
-
+/* --- Group chips + the selected group's panel --- */
 .sw-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: var(--space-2) var(--space-1) var(--space-3); }
 .sw-chip {
   display: flex; align-items: center; gap: 7px;
@@ -271,7 +385,9 @@ html.mode-switcher, html.mode-switcher body { width: 560px; }
 .sw-chip:hover { background: var(--bg-hover); color: var(--text-primary); }
 .sw-chip.is-active { border-color: var(--accent); background: var(--accent-soft); color: var(--text-primary); }
 .sw-chip-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
-.sw-chip-caret { color: var(--text-tertiary); flex: none; }
+.sw-chip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.sw-chip-count { font-size: 10.5px; color: var(--text-tertiary); flex: none; }
+.sw-chip.is-active .sw-chip-count { color: var(--text-secondary); }
 /* Trailing "+" chip — square, icon-only, for creating a new group. */
 .sw-chip-add { padding: 7px 9px; color: var(--text-tertiary); }
 .sw-chip-add svg { display: block; }
@@ -296,7 +412,7 @@ html.mode-switcher, html.mode-switcher body { width: 560px; }
 .sw-expand:hover { background: var(--bg-hover); color: var(--text-primary); }
 
 .sw-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); }
-.sw-tiles-empty { grid-column: 1 / -1; font-size: 12px; color: var(--text-faint); padding: var(--space-3); }
+.sw-tiles-empty { grid-column: 1 / -1; font-size: 12px; color: var(--text-tertiary); padding: var(--space-3); }
 .sw-tile {
   background: var(--bg-card); border: 0.5px solid var(--border);
   border-radius: var(--radius-md); overflow: hidden; cursor: pointer;
@@ -342,14 +458,12 @@ html.mode-switcher, html.mode-switcher body { width: 560px; }
 .sw-tile-compact .sw-tile-meta {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-/* Minimal: a single title row; the metadata lives in the row's tooltip. */
-.sw-tiles.is-minimal .sw-tile-compact { padding: 2px 6px; }
+
+/* Minimal: one line per tab — favicon + title, nothing else. The host and
+   last-active time move into the row's tooltip. This is the densest the popup
+   gets, for when you already know every page and just want to find one. */
+.sw-tiles.is-minimal .sw-tile-compact { padding: 1px 6px; }
 .sw-tiles.is-minimal .sw-tile-meta { display: none; }
-
-/* Compact/minimal tab list rendered inside a list-view group card (replacing
-   the thumbnail strip). */
-.group-tablist { padding: 0 var(--space-3) var(--space-3); }
-
 /* Collapsible "Done" dropdown that hides completed tabs. */
 .sw-done { margin-top: var(--space-2); }
 .sw-done-head {

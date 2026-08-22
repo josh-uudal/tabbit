@@ -32,11 +32,12 @@ tabbit/
 │   ├── storage.js             chrome.storage.local CRUD + export/import + archive
 │   ├── reminders.js           Reminder-time math + alarm helpers
 │   ├── previews.js            IndexedDB cache + WebP compression + LRU eviction
+│   ├── tracking.js           Follow-navigation link map (chrome.storage.session)
 │   └── format.js              Shared display helpers (dates, host, escaping)
 ├── background/
 │   └── service-worker.js      Coordinator: capture, alarms, auto-archive, messages
 ├── popup/
-│   ├── popup.html · popup.css · popup.js     List + switcher views, create form
+│   ├── popup.html · popup.css · popup.js     List + switcher layouts, create form
 ├── modal/
 │   ├── modal.html · modal.css · modal.js     Group-detail page (3-col + dock)
 ├── options/
@@ -86,9 +87,10 @@ UI communicate by **message passing** (`chrome.runtime.sendMessage`).
 | `lib/storage.js` | All `chrome.storage.local` reads/writes; export/import; `isAutoArchivable` | UI, worker |
 | `lib/reminders.js` | Reminder-time math, alarm create/clear | worker, UI |
 | `lib/previews.js` | IndexedDB screenshot cache: URL keys, pinning, size cap, `compressPreview` | UI, worker |
+| `lib/tracking.js` | The browser-tab → saved-tab map behind follow-navigation | worker |
 | `lib/format.js` | Shared display helpers (`formatDate`, `relativeTime`, `hostOf`, `escapeHtml`, `safeHref`) | UI |
 | `background/service-worker.js` | Event wiring; browse-time capture + compression (skipped when `capturePreviews` is off); hourly auto-archive sweep; `OPEN_GROUP_MODAL` | — (entry point) |
-| `popup/popup.js` | List + switcher views, create form, preview-density toggle, archive UI; clicking a card sends `OPEN_GROUP_MODAL` | — (entry point) |
+| `popup/popup.js` | Two layouts at one width — **list** (every group, all tabs as dense rows) and **switcher** (one group with previews) — plus the create form, tag filter, and archive section; opening a group sends `OPEN_GROUP_MODAL` | — (entry point) |
 | `modal/modal.js` | The group-detail page (3-column + sticky dock). Reads `?groupId=…` and persists every change through `lib/`. | — (entry point) |
 | `options/options.js` | Settings page: capture toggle, clear cache, modal density, export / import | — (entry point) |
 
@@ -101,6 +103,10 @@ UI communicate by **message passing** (`chrome.runtime.sendMessage`).
 - **IndexedDB** (`tabbit-previews`) — tab preview screenshots, compressed to
   small WebP thumbnails. Sole gatekeeper: `lib/previews.js`. Keyed by URL,
   size-capped (~20 MB), with pinning so grouped tabs' previews survive eviction.
+- **`chrome.storage.session`** — the follow-navigation link map (browser tab id
+  → `{groupId, tabId}`). Sole gatekeeper: `lib/tracking.js`. Session-scoped on
+  purpose: it survives a service-worker restart but dies with the browser, just
+  like the tab ids it keys on. Only groups with `followNavigation` write to it.
 - **`localStorage`** — cosmetic UI preferences only (active left tab, popup view
   mode, collapsed sections, the Done dropdown's open state). Never domain data.
   Behavior settings (default mode + count, preview capture, preview/tab
@@ -143,21 +149,81 @@ click group card in popup
   └─ popup → window.close()
 
 …the new tab loads modal/modal.js…
-  ├─ render(): pull TabGroup from storage, set tab title+favicon, paint 3 cols + dock
-  ├─ Left col (tabbed): Edit (form + controls) · Info (calendar + exact times + stats)
-  │    Info renders lazily — only when visible — so stats don't scan IndexedDB each render
-  ├─ Middle col: search filter → In progress / Done sections → renderTabCard for each
-  │    hover  → previewTab(id)  → renderDetailPane (transient)
-  │    click  → selectTab(id)   → renderDetailPane (locked)
+  ├─ Sidebar: search → palette · New group · Save this window · then every group,
+  │    click → switchGroup(id) swaps GROUP_ID in place and history.replaceState's
+  │    the URL — no new tab, no round trip via the popup
+  ├─ Ctrl/Cmd+K → command palette: searches every group's tabs (title, host, URL,
+  │    note) plus group names; ↵ opens a tab or jumps to a group
+  ├─ render(): pull TabGroup from storage, set tab title+favicon, paint the page
+  ├─ Header: colour dot (popover) · click-to-rename title · tabs badge
+  │    summary line ("Due 8 Aug · 3 reminders · Consistency · #manga") → expands settings
+  │    progress + live time-left bars · Open all · ⋯ menu (pin / mark all / delete)
+  ├─ Settings panel (collapsed by default): deadline + reminders + mode · tags +
+  │    follow-navigation · reminder calendar · stats. The calendar and stats render
+  │    only while it's open — they scan IndexedDB for every tab's preview.
+  ├─ Content: search filter → In progress / Done sections → renderTabCard for each,
+  │    flowed into an auto-filling card grid across the full page width
+  │    click  → selectTab(id) → opens the detail drawer
   │    drag or ↑/↓ on grip → reorder (in-progress, manual order)
-  ├─ Right col: detail of displayedTab(group) = hovered ?? selected
-  │    big preview, safeHref URL, autoresize note, meta, Open / Remove (undoable)
-  └─ Sticky dock: progress %, live time-left countdown, Open all, two-step Delete
+  └─ Drawer (over the list, Esc or scrim closes): big preview, safeHref URL,
+       "followed from" + Revert, autoresize note, meta, Open / Remove (undoable)
 ```
 
-`hoveredTabId` is suppressed while the note textarea has focus, so an
-in-progress note can never be wiped by mouse movement. A 1-second ticker repaints
-only the dock's time-left so it counts down without a full re-render.
+The layout deliberately gives permanent width to nothing but the tab list: group
+settings are one summary line until asked for, and the selected tab's detail is
+a drawer rather than a third column. A 1-second ticker repaints only the header's
+time-left so it counts down without a full re-render.
+
+### Following navigation (opt-in, per group)
+
+Off by default. When `TabGroup.followNavigation` is on, a saved tab tracks where
+you got to instead of where you started — the manga-chapter case.
+
+```
+Popup / modal "open" action
+  └─ openTrackedTabs(group, tabs)                                    (tracking.js)
+       ├─ chrome.tabs.create(...) per saved tab  ← always local, never blocks on the worker
+       └─ if followNavigation: sendMessage({ TRACK_TABS, groupId, links })  ──▶ worker
+            └─ trackOpenedTabs(): re-check the toggle, then trackTab(...) per link
+
+…user browses on in that tab…
+chrome.tabs.onUpdated (url change, then "complete")
+  └─ syncTrackedTab():
+       ├─ getTracked(tabId) → bail if untracked
+       ├─ bail (and untrack) if the group is gone or no longer follows
+       ├─ isFollowable(next, saved): http(s) AND same hostname  ← wandering off-site is ignored
+       ├─ first move only: originalUrl / originalTitle ← the URL as saved
+       ├─ rewrite url, previewKey, title, favIconUrl, syncedAt
+       ├─ unpinPreviews([old key]); the new page is pinned by the capture that follows
+       └─ upsertGroup(group)
+
+chrome.tabs.onRemoved → untrackTab(tabId)
+```
+
+Scroll position rides along with it. On every `complete` for a tracked tab the
+worker injects a debounced reporter (`chrome.scripting`, isolated world) that
+posts `SCROLL_POSITION` on scroll and on `pagehide` — `onRemoved` fires too late
+to read a closing tab. The saved offset is re-applied **once per open**, and only
+while the tab is still on the page that was saved; a followed navigation resets
+it to the top, since a new chapter should not open halfway down.
+
+### Recurring groups
+
+```
+hourly tabbit-maintenance alarm → runMaintenance()
+  ├─ isDueForReset(g)?  → applyRecurringReset(g)      (storage.js)
+  │     untick every tab · clear preDoneIndex · lastResetAt = now
+  │     roll deadline forward past now → clearReminders + scheduleReminders
+  └─ else isAutoArchivable(g)? → archive
+```
+
+Reset is checked first and `continue`s: a group that just rolled over is no
+longer "overdue and all done", so it must not be archived on the same sweep.
+`isAutoArchivable` also excludes recurring groups outright.
+
+The rewrite is silent but never lossy: the detail pane shows "Followed … ·
+originally <url>" with a **Revert** button (itself undoable via toast), and tab
+cards read "Followed 5m ago" in place of "Opened".
 
 ### Scheduling & firing reminders
 
@@ -254,11 +320,14 @@ These shape much of the design above:
 |---|---|
 | `chrome.tabs` | Query open tabs; create, close, and screenshot them |
 | `chrome.tabs.captureVisibleTab` | Capture the active tab for previews |
+| `chrome.tabs.onUpdated` / `onRemoved` | Drive preview capture and follow-navigation |
 | `chrome.alarms` | Schedule reminders + the hourly auto-archive sweep |
 | `chrome.storage.local` | Persist settings and the groups list |
+| `chrome.storage.session` | Hold the follow-navigation link map for the browser session |
+| `chrome.scripting` | Inject the scroll reporter / restorer into followed tabs |
 | `chrome.notifications` | Show desktop notifications when reminders fire |
 | `chrome.windows` | Detect window focus changes to trigger capture |
-| `chrome.runtime.sendMessage` | Popup/modal ask the worker to schedule/clear alarms or open the detail page |
+| `chrome.runtime.sendMessage` | Popup/modal ask the worker to schedule/clear alarms, reopen tabs, or open the detail page |
 | `IndexedDB` | Store preview thumbnails (and total their size) |
 | `OffscreenCanvas` | Downscale + WebP-encode previews before storage |
 

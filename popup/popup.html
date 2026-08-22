@@ -7,51 +7,88 @@
 <body>
   <div class="app">
 
-    <!-- Header -->
+    <!-- Header: identity + the two things you can start here -->
     <header class="header">
       <div class="brand">
-        <span class="brand-dot"></span>
+        <img class="brand-logo" src="../icons/icon48.png" alt="" width="18" height="18" />
         <span class="brand-name">Tabbit</span>
       </div>
       <div class="header-right">
-        <div class="view-toggle" role="tablist" aria-label="View mode">
-          <button id="mode-list" class="view-toggle-btn is-active" title="List view" aria-label="List view">
+        <div class="view-wrap">
+          <button id="view-btn" class="btn-view" title="Layout and density" aria-haspopup="true" aria-expanded="false">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+            <span id="view-btn-label">View</span>
+            <svg class="btn-view-caret" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
           </button>
-          <button id="mode-switcher" class="view-toggle-btn" title="Switcher view" aria-label="Switcher view">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-          </button>
+
+          <div id="view-pop" class="view-pop" hidden role="menu">
+            <span class="view-pop-label">Layout</span>
+            <button type="button" class="view-opt" data-layout="list" role="menuitemradio">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+              <span class="view-opt-text"><b>List</b><em>Every group, all tabs</em></span>
+              <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            </button>
+            <button type="button" class="view-opt" data-layout="switcher" role="menuitemradio">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+              <span class="view-opt-text"><b>Switcher</b><em>One group at a time</em></span>
+              <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            </button>
+
+            <div class="view-pop-divider"></div>
+
+            <span class="view-pop-label">Density</span>
+            <button type="button" class="view-opt" data-density="thumb" role="menuitemradio">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="15" width="18" height="5" rx="1"/></svg>
+              <span class="view-opt-text"><b>Thumbnails</b><em>Page previews</em></span>
+              <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            </button>
+            <button type="button" class="view-opt" data-density="compact" role="menuitemradio">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+              <span class="view-opt-text"><b>Compact</b><em>Title, host and time</em></span>
+              <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            </button>
+            <button type="button" class="view-opt" data-density="minimal" role="menuitemradio">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h18M3 12h18M3 16h18"/></svg>
+              <span class="view-opt-text"><b>Minimal</b><em>Title only, one line</em></span>
+              <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            </button>
+          </div>
         </div>
-        <button id="compact-btn" class="btn-icon" title="Cycle preview style">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+        <button id="save-window-btn" class="btn-new btn-new-ghost" title="Save every tab in this window as a new group">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>
+          Save window
         </button>
-        <span id="cache-total" class="mono cache-total" title="Cached preview size">— MB</span>
         <button id="settings-btn" class="btn-icon" title="Settings &amp; backup">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
       </div>
     </header>
 
-    <!-- LIST VIEW: existing groups -->
-    <section id="view-list" class="view">
-      <div class="list-head">
-        <span class="section-label">Groups</span>
-        <div class="list-head-actions">
-          <button id="save-window-btn" class="btn-new btn-new-ghost" title="Save every tab in this window as a new group">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>
-            Save window
-          </button>
-          <button id="new-group-btn" class="btn-new">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            New group
-          </button>
-        </div>
-      </div>
+    <!-- MAIN VIEW: the tag filter and archived row are shared by both layouts -->
+    <section id="view-main" class="view">
       <div id="tag-filter" class="tag-filter" hidden></div>
-      <div id="groups"></div>
-      <div id="empty-list" class="empty" hidden>
+
+      <!-- LIST: every group, every tab, dense rows -->
+      <div id="view-list">
+        <div id="groups"></div>
+      </div>
+
+      <!-- SWITCHER: one group at a time, with previews -->
+      <div id="view-switcher" hidden>
+        <div id="sw-chips" class="sw-chips"></div>
+        <div id="sw-panel" class="sw-panel"></div>
+      </div>
+
+      <!-- First run lands here, so the empty state carries the action rather
+           than describing one. Nothing else in the popup offers "new group"
+           until there is a group to hang a + chip beside. -->
+      <div id="sw-empty" class="empty" hidden>
         <p>No groups yet.</p>
-        <p class="empty-sub">Create one to save tabs with a deadline.</p>
+        <button id="empty-new-btn" class="btn-primary btn-empty-new">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          New group
+        </button>
+        <p class="empty-sub">Pick the tabs you want to keep — they close once saved. Or use <strong>Save window</strong> above to take the whole window at once.</p>
       </div>
 
       <section id="archived-section" class="archived-section" hidden>
@@ -60,7 +97,7 @@
           <span class="section-label">Archived</span>
           <span id="archived-count" class="mono"></span>
         </button>
-        <div id="archived-groups" class="archived-groups" hidden></div>
+        <div id="archived-body" hidden></div>
       </section>
     </section>
 
@@ -88,11 +125,21 @@
         <input type="datetime-local" id="f-deadline" class="mono" />
       </label>
 
+      <!-- Not a <label>: the stepper's buttons live inside, and a label would
+           forward their clicks to the field as well. -->
       <div class="field-row">
-        <label class="field">
+        <div class="field">
           <span class="field-label">Reminders</span>
-          <input type="number" id="f-count" class="mono" min="0" max="10" value="3" />
-        </label>
+          <div class="stepper" id="f-count-stepper">
+            <button type="button" class="stepper-btn" id="f-count-dec" aria-label="Fewer reminders">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14"/></svg>
+            </button>
+            <input type="text" id="f-count" class="stepper-val mono" inputmode="numeric" readonly aria-live="polite" />
+            <button type="button" class="stepper-btn" id="f-count-inc" aria-label="More reminders">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          </div>
+        </div>
         <div class="field">
           <span class="field-label">Mode</span>
           <div class="toggle toggle-modes" id="f-mode"></div>
@@ -100,23 +147,32 @@
       </div>
 
       <div class="field">
-        <span class="field-label">Tabs <span id="tab-count-label" class="optional"></span></span>
+        <label class="follow-row" for="f-follow">
+          <span class="follow-text">
+            <span class="follow-label">Follow navigation</span>
+            <span class="follow-desc">Keep browsing after reopening a tab and the saved link moves with you — same site only, always revertible.</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="f-follow" />
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+          </span>
+        </label>
+      </div>
+
+      <div class="field">
+        <div class="field-label tabs-label">
+          <span>Tabs <span id="tab-count-label" class="optional"></span></span>
+          <button type="button" id="f-tabs-all" class="btn-link">Select none</button>
+        </div>
         <ul id="f-tabs" class="tab-picker"></ul>
       </div>
 
       <div class="actions">
         <button id="cancel-btn" class="btn-ghost">Cancel</button>
+        <!-- Label is rewritten from the selection: saving closes the tabs it
+             saves, so the button says how many rather than leaving it to be
+             discovered afterwards. -->
         <button id="create-btn" class="btn-primary">Save group</button>
-      </div>
-    </section>
-
-    <!-- SWITCHER VIEW: horizontal group chips + preview grid -->
-    <section id="view-switcher" class="view" hidden>
-      <div id="sw-chips" class="sw-chips"></div>
-      <div id="sw-panel" class="sw-panel"></div>
-      <div id="sw-empty" class="empty" hidden>
-        <p>No groups yet.</p>
-        <p class="empty-sub">Create one to save tabs with a deadline.</p>
       </div>
     </section>
 

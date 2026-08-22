@@ -10,38 +10,168 @@ html, body {
   color: var(--text-primary);
 }
 
-/* Body is a full-height flex column: the modal grows to fill, the dock sits
-   flush at the bottom. This keeps the dock anchored without magic-number
-   heights or a dead gap above it. */
-body { min-height: 100vh; display: flex; flex-direction: column; }
+/* One scrolling column: header, an optional settings panel, then the tabs.
+   Nothing but the tabs holds permanent width — the settings that used to own a
+   fixed 260px column are behind the summary line, and the selected tab's detail
+   is a drawer rather than a third column. */
+body { min-height: 100vh; }
 
-.modal {
-  width: 100%;
+.shell { display: flex; align-items: stretch; min-height: 100vh; }
+
+.page {
   flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: var(--space-4) var(--space-5) 0;
+  min-width: 0;
+  padding: var(--space-5) var(--space-6) var(--space-6);
   box-sizing: border-box;
 }
 
-/* --- Head --- */
-.modal-head {
+/* --- Sidebar: every group, one click away ---
+   Switching groups used to mean going back to the popup and opening another
+   tab. The rail is narrow enough that the tab list still owns the page. */
+.sidebar {
+  flex: 0 0 254px; width: 254px;
+  position: sticky; top: 0; align-self: flex-start;
+  height: 100vh; overflow-y: auto;
+  box-sizing: border-box;
+  padding: var(--space-5) var(--space-3);
+  background: var(--bg-surface);
+  border-right: 0.5px solid var(--border);
+  scrollbar-gutter: stable;
+}
+.sidebar[hidden] { display: none; }
+/* The rail's top block. It exists partly for balance — a 100vh panel holding
+   only a short list reads top-heavy — but it earns the space: creating a group
+   and saving a window were previously popup-only, so the detail page had no way
+   to make anything at all. */
+.side-top {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding: 0 4px var(--space-4);
+}
+.side-search {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%;
+  padding: 8px 10px; border-radius: var(--radius-md);
+  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  font-family: var(--font-ui); font-size: 12px; color: var(--text-tertiary);
+  cursor: pointer; text-align: left;
+}
+.side-search:hover { background: var(--bg-hover); color: var(--text-secondary); }
+.side-search:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.side-search > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-search svg { flex: none; }
+
+.side-actions { display: flex; flex-direction: column; gap: 2px; }
+.side-action {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%;
+  padding: 7px 10px; border-radius: var(--radius-sm);
+  background: transparent; border: none; cursor: pointer; text-align: left;
+  font-family: var(--font-ui); font-size: 12.5px; color: var(--text-secondary);
+}
+.side-action:hover { background: var(--bg-card); color: var(--text-primary); }
+.side-action:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.side-action svg { flex: none; color: var(--text-tertiary); }
+.side-action:hover svg { color: var(--accent-text); }
+
+.side-divider { height: 0.5px; background: var(--border); margin: 0 4px var(--space-4); }
+
+.side-head {
   display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-2); padding: 0 6px var(--space-3);
+}
+.side-title {
+  font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.side-list { display: flex; flex-direction: column; gap: 1px; }
+
+.side-item {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%;
+  padding: 7px 8px; border-radius: var(--radius-sm);
+  background: transparent; border: 0.5px solid transparent;
+  font-family: var(--font-ui); font-size: 12.5px; color: var(--text-secondary);
+  cursor: pointer; text-align: left;
+}
+.side-item:hover { background: var(--bg-card); color: var(--text-primary); }
+.side-item.is-active {
+  background: var(--accent-soft); border-color: var(--accent);
+  color: var(--text-primary); font-weight: 500;
+}
+.side-item:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.side-dot { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.side-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-count { flex: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-tertiary); }
+.side-item.is-active .side-count { color: var(--text-secondary); }
+.side-item.is-archived { opacity: 0.6; }
+.side-item.is-archived:hover { opacity: 1; }
+/* Marked, not dimmed: a group on the board is still a group you can open. */
+.side-onboard { display: flex; flex: none; color: var(--accent-text); }
+.side-board-icon { flex: none; color: var(--text-tertiary); }
+.side-board.is-active .side-board-icon { color: var(--accent-text); }
+.side-nav { display: flex; flex-direction: column; margin-bottom: var(--space-4); }
+/* Dropping a column back on the rail takes it off the board. */
+.sidebar.is-drop-target { background: var(--accent-soft); }
+
+/* Archived groups fold away — they are the ones you keep, not the ones you
+   look at, so they shouldn't cost a screenful of rail by default. */
+.side-archived-head {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  margin-top: var(--space-3); padding: 6px 8px;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  cursor: pointer; text-align: left;
+  font-family: var(--font-ui); font-size: 10px;
+  letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.side-archived-head:hover { background: var(--bg-card); color: var(--text-secondary); }
+.side-archived-head:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.side-archived-head > span:first-of-type { flex: 1; }
+.side-archived-chevron { flex: none; transition: transform 0.15s ease; }
+.side-archived-head.is-open .side-archived-chevron { transform: rotate(90deg); }
+.side-empty { padding: 6px 8px; font-size: 11.5px; color: var(--text-tertiary); }
+
+/* --- Header: identity, status, actions --- */
+.head {
+  position: relative;
   padding-bottom: var(--space-4);
   margin-bottom: var(--space-4);
   border-bottom: 0.5px solid var(--border);
 }
-.modal-title-wrap { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.group-color { width: 12px; height: 12px; border-radius: 3px; flex: none; }
-.modal-title {
-  margin: 0; font-size: 18px; font-weight: 500; color: var(--text-primary);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.head-row { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+
+.group-color {
+  width: 14px; height: 14px; padding: 0; flex: none;
+  border-radius: 4px; border: 0.5px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
 }
+.group-color:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* Click-to-rename: the title is the input, there is no separate name field. */
+.head-name {
+  margin: 0 0 0 -6px; padding: 2px 6px;
+  font-size: 20px; font-weight: 500; color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border-radius: var(--radius-sm); cursor: text;
+}
+.head-name:hover { background: var(--bg-card); }
+.head-name:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.head-name-input {
+  margin-left: -6px; padding: 2px 6px; min-width: 0; flex: 0 1 460px;
+  font-family: var(--font-ui); font-size: 20px; font-weight: 500;
+  color: var(--text-primary); background: var(--bg-card);
+  border: 0.5px solid var(--accent); border-radius: var(--radius-sm);
+}
+.head-name-input:focus { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.head-name-input[hidden] { display: none; }
+
 .group-badge {
   font-size: 11px; color: var(--text-tertiary); background: var(--bg-card);
   padding: 3px 9px; border-radius: var(--radius-sm); flex: none;
 }
+
+.head-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: none; }
+/* Same story as .tabs-search: display:flex on the class beats the [hidden]
+   attribute, which left "More actions" on the board — where its menu acted on
+   whichever group the page was opened on, not any column you can see. */
+.btn-icon[hidden] { display: none; }
 .btn-icon {
   display: flex; align-items: center; justify-content: center;
   width: 30px; height: 30px;
@@ -49,83 +179,117 @@ body { min-height: 100vh; display: flex; flex-direction: column; }
   color: var(--text-secondary); cursor: pointer;
 }
 .btn-icon:hover { background: var(--bg-hover); color: var(--text-primary); }
+.btn-icon.is-active { background: var(--accent-soft); color: var(--accent-text); }
 
-/* --- 3-column body --- */
-.modal-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 260px minmax(0, 1fr) 360px;
-  grid-template-rows: minmax(0, 1fr);
-  gap: var(--space-4);
-  align-items: stretch;
+/* Open all is the page's one primary action, so it sits in the header. */
+/* And the same [hidden] trap: "Continue" is about one group's next tab, so the
+   board hides it — which a bare display:flex would quietly ignore. */
+.btn-head-primary[hidden] { display: none; }
+.btn-head-primary {
+  display: flex; align-items: center; gap: 7px;
+  font-family: var(--font-ui); font-size: 12.5px; font-weight: 500;
+  color: var(--on-accent); background: var(--accent);
+  border: none; border-radius: var(--radius-md);
+  padding: 8px 14px; cursor: pointer; white-space: nowrap;
+}
+.btn-head-primary:hover { background: var(--accent-dim); }
+.btn-head-primary:disabled { opacity: 0.45; cursor: default; }
+.btn-head-primary:disabled:hover { background: var(--accent); }
+
+/* Open all is secondary now — Continue is what you want on a serial group. */
+.btn-head-ghost {
+  display: flex; align-items: center; gap: 7px;
+  font-family: var(--font-ui); font-size: 12.5px; font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 8px 14px; cursor: pointer; white-space: nowrap;
+}
+.btn-head-ghost:hover { background: var(--bg-hover); color: var(--text-primary); }
+.btn-head-ghost[hidden] { display: none; }
+.btn-head-ghost.is-active { color: var(--text-primary); border-color: var(--accent-dim); }
+.btn-head-ghost:disabled { opacity: 0.45; cursor: default; }
+.btn-head-ghost:disabled:hover { background: var(--bg-card); color: var(--text-secondary); }
+
+/* --- Status row: summary + the two bars --- */
+/* The class's display:flex would otherwise beat the [hidden] attribute, so the
+   board would keep showing the progress and deadline of whichever group you
+   last had open — numbers that describe nothing you're currently looking at. */
+.head-status[hidden] { display: none; }
+.head-status {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--space-3) var(--space-6);
+  margin-top: var(--space-3);
+}
+.summary {
+  display: flex; align-items: center; gap: 7px; min-width: 0;
+  flex: 1 1 260px;
+  font-family: var(--font-ui); font-size: 12px; color: var(--text-tertiary);
+  background: transparent; border: 0.5px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 5px 8px; margin-left: -8px; cursor: pointer; text-align: left;
+}
+.summary:hover { background: var(--bg-card); color: var(--text-secondary); }
+.summary[aria-expanded="true"] {
+  background: var(--bg-card); border-color: var(--border-strong); color: var(--text-secondary);
+}
+.summary-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.summary-chevron { flex: none; transition: transform 0.15s ease; }
+.summary[aria-expanded="true"] .summary-chevron { transform: rotate(180deg); }
+
+.bars { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); flex: 0 1 380px; }
+.bar-block { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bar-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+
+/* --- Popovers (colour picker, overflow menu) --- */
+.popover {
+  position: absolute; z-index: 30;
+  background: var(--bg-surface);
+  border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+.popover[hidden] { display: none; }
+.popover-color { top: 40px; left: 0; padding: var(--space-3); }
+.popover-menu { top: 40px; right: 0; padding: 5px; min-width: 190px; }
+.menu-item {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%;
+  font-family: var(--font-ui); font-size: 12.5px; color: var(--text-secondary);
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  padding: 8px 10px; cursor: pointer; text-align: left;
+}
+.menu-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+.menu-item svg { flex: none; }
+.menu-divider { height: 0.5px; background: var(--border); margin: 4px 6px; }
+.menu-danger { color: var(--danger); }
+.menu-danger:hover { background: var(--danger); color: var(--on-accent); }
+.menu-danger.is-armed { background: var(--danger); color: var(--on-accent); }
+
+/* --- Settings panel: hidden until the summary line is clicked --- */
+.settings {
+  background: var(--bg-surface);
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5) var(--space-6);
   margin-bottom: var(--space-4);
 }
-.col {
-  background: var(--bg-surface);
-  border: 0.5px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-6);
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
+.settings[hidden] { display: none; }
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: var(--space-6);
+  align-items: start;
 }
-/* Left column is now a tabbed surface panel (uses the shared .col chrome). */
-.col-left {
-  display: flex;
-  flex-direction: column;
-}
-.col-title {
-  margin: 0 0 var(--space-3);
-  font-weight: 500; font-size: 11px;
-  color: var(--text-tertiary);
-  letter-spacing: 0.06em; text-transform: uppercase;
-  display: flex; align-items: center; justify-content: space-between;
-  gap: var(--space-2);
-}
-.col-title > span:first-child { flex: none; }
-.col-title #m-tabs-count { font-size: 11px; color: var(--text-faint); }
-
-/* --- LEFT: cards --- */
-.card {
-  background: var(--bg-surface);
-  border: 0.5px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4);
-}
-.card-title {
-  margin: 0 0 var(--space-3);
-  font-weight: 500; font-size: 11px;
-  color: var(--text-tertiary);
-  letter-spacing: 0.06em; text-transform: uppercase;
-}
-
-/* Left-column tabs (Edit / Info / Add) — a segmented control over the panels. */
-.ltabs {
-  display: flex; gap: 3px;
-  background: var(--bg-card); border-radius: var(--radius-md);
-  padding: 3px; margin-bottom: var(--space-5);
-}
-.ltab {
-  flex: 1;
-  font-family: var(--font-ui); font-size: 12px; color: var(--text-tertiary);
-  background: transparent; border: none; border-radius: var(--radius-sm);
-  padding: 8px 6px; cursor: pointer;
-  transition: color 0.12s ease, background 0.12s ease;
-}
-.ltab:hover { color: var(--text-secondary); }
-.ltab.is-active {
-  color: var(--text-primary); background: var(--bg-surface); font-weight: 500;
-}
-.ltab-panel { display: none; }
-.ltab-panel.is-active { display: block; }
+.settings-col { min-width: 0; }
 
 .subsection-label {
   display: block;
   font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--text-tertiary); margin-bottom: var(--space-4);
 }
-.panel-divider { height: 0.5px; background: var(--border); margin: var(--space-5) 0; }
+
+/* --- Content --- */
+.content { min-width: 0; }
 
 .field { display: block; margin-bottom: var(--space-4); }
 .field-row { display: flex; gap: var(--space-3); margin-bottom: var(--space-4); }
@@ -143,6 +307,17 @@ body { min-height: 100vh; display: flex; flex-direction: column; }
   background: var(--bg-card); color: var(--text-tertiary);
   border-radius: 50%; cursor: help;
 }
+
+/* Follow-navigation opt-in */
+.follow-row {
+  display: flex; align-items: flex-start; gap: var(--space-3);
+  cursor: pointer;
+}
+.follow-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.follow-label { font-size: 12px; color: var(--text-secondary); }
+/* Explanatory copy, not decoration — needs to stay readable. */
+.follow-desc { font-size: 11px; line-height: 1.5; color: var(--text-tertiary); }
+.follow-row .switch { margin-top: 2px; }
 
 input[type="text"], input[type="number"], input[type="datetime-local"] {
   width: 100%; box-sizing: border-box;
@@ -185,10 +360,11 @@ input::placeholder { color: var(--text-faint); }
 
 .swatches { display: flex; gap: 6px; flex-wrap: wrap; }
 .swatch {
-  width: 24px; height: 24px; border-radius: var(--radius-sm);
+  width: 24px; height: 24px; padding: 0; border-radius: var(--radius-sm);
   cursor: pointer; border: 2px solid transparent;
 }
 .swatch.is-active { border-color: var(--text-primary); }
+.swatch:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
 
 .toggle { display: flex; gap: 4px; }
 .toggle-opt {
@@ -262,7 +438,7 @@ input::placeholder { color: var(--text-faint); }
 /* Sub-card: reminder schedule preview */
 .schedule { position: relative; }
 .schedule-empty {
-  font-size: 11px; color: var(--text-faint);
+  font-size: 11px; color: var(--text-tertiary);
   padding: var(--space-2) 0;
 }
 /* Calendar view: a compact month-grid from today through the deadline, with
@@ -276,9 +452,11 @@ input::placeholder { color: var(--text-faint); }
   display: grid; grid-template-columns: repeat(7, 1fr);
   gap: 2px;
 }
+/* 9px was unreadable regardless of color — a column header you can't read is
+   just noise above the grid. */
 .cal-dow {
-  font-size: 9px; color: var(--text-faint);
-  text-align: center; padding-bottom: 2px;
+  font-size: 10.5px; color: var(--text-tertiary);
+  text-align: center; padding-bottom: 3px;
   text-transform: uppercase; letter-spacing: 0.04em;
 }
 .cal-day {
@@ -321,11 +499,11 @@ input::placeholder { color: var(--text-faint); }
 .schedule-item-n {
   display: flex; align-items: center; justify-content: center;
   width: 17px; height: 17px; flex: none; border-radius: 50%;
-  background: var(--accent-soft); color: var(--accent);
+  background: var(--accent-soft); color: var(--accent-text);
   font-size: 10px; font-family: var(--font-mono);
 }
 .schedule-item-when { flex: 1; color: var(--text-primary); }
-.schedule-item-rel { color: var(--text-faint); font-size: 10.5px; }
+.schedule-item-rel { color: var(--text-tertiary); font-size: 10.5px; }
 .schedule-item.is-deadline .schedule-item-n { background: var(--accent); color: var(--on-accent); }
 .schedule-item.is-deadline .schedule-item-rel {
   color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.04em;
@@ -357,7 +535,7 @@ input::placeholder { color: var(--text-faint); }
   white-space: nowrap;
 }
 .control-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
-.control-btn.is-active { color: var(--accent); border-color: var(--accent); }
+.control-btn.is-active { color: var(--accent-text); border-color: var(--accent); }
 
 .select {
   width: 100%; box-sizing: border-box;
@@ -373,21 +551,11 @@ input::placeholder { color: var(--text-faint); }
 }
 .select:focus { outline: none; border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
 
-/* Sub-card: quick add */
-.quickadd { display: flex; gap: 6px; margin-bottom: var(--space-2); }
-.quickadd input { flex: 1; min-width: 0; }
-.quickadd .btn-primary {
-  border: none; background: var(--accent); color: var(--on-accent);
-  font-family: var(--font-ui); font-size: 12px; font-weight: 500;
-  padding: 0 12px; border-radius: var(--radius-md); cursor: pointer;
-  white-space: nowrap;
-}
-.quickadd .btn-primary:hover { background: var(--accent-dim); }
-.quickadd .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
-.quickadd-hint { font-size: 10.5px; color: var(--text-faint); line-height: 1.4; margin: 0; }
-
-/* --- MIDDLE: Tabs list --- */
-.col-title-right { display: flex; align-items: center; gap: var(--space-2); }
+/* --- Tabs list --- */
+/* Same story as .head-status: display:flex on the class beats the [hidden]
+   attribute, which left "Add tabs" on the board — where it fired against
+   whichever group the page was opened on, not any column you can see. */
+.col-add-btn[hidden] { display: none; }
 .col-add-btn {
   display: flex; align-items: center; justify-content: center;
   width: 24px; height: 24px; padding: 0;
@@ -399,11 +567,6 @@ input::placeholder { color: var(--text-faint); }
 .col-add-btn:disabled { opacity: 0.4; cursor: default; }
 .col-add-btn:disabled:hover { background: var(--bg-card); color: var(--text-secondary); }
 
-/* Inline add-tab row, revealed by the "+" button. Its class is display:flex,
-   which would otherwise beat the [hidden] attribute. */
-#m-add-row { margin-bottom: var(--space-3); }
-.quickadd[hidden] { display: none; }
-
 /* Collapsible In-progress / Done sections. */
 .tab-section { display: flex; flex-direction: column; }
 .tab-section-head {
@@ -412,6 +575,13 @@ input::placeholder { color: var(--text-faint); }
   padding: 2px 2px var(--space-3); color: var(--text-tertiary);
 }
 .tab-section-head:hover { color: var(--text-secondary); }
+/* Lit while a dragged card is over it — drop here to change the tab's state. */
+.tab-section-head.is-drop-target {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+}
 .tab-section-chevron { transition: transform 0.15s ease; flex: none; }
 .tab-section.is-collapsed .tab-section-chevron { transform: rotate(-90deg); }
 .tab-section-label {
@@ -426,11 +596,20 @@ input::placeholder { color: var(--text-faint); }
   border: 0.5px solid var(--border-strong);
   border-radius: 999px; padding: 2px 9px; min-width: 22px; text-align: center;
 }
-.tab-section-body { display: flex; flex-direction: column; gap: var(--space-3); }
+/* Cards flow into as many columns as the width allows. This replaced the old
+   "two column" setting: with the list finally getting the full page, the column
+   count is a function of the window, not something to ask the user about.
+   minmax(0, 1fr) keeps tracks equal when a title is long. */
+.tab-section-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
 .tab-section.is-collapsed .tab-section-body { display: none; }
+.tab-card { min-width: 0; }
 
-/* Search + group controls share one row at the top of the middle column.
-   Wraps to a second line when the column is too narrow to hold both. */
+/* Search + list controls share one row above the tabs, wrapping when narrow. */
 .mid-toolbar {
   display: flex; flex-wrap: wrap; align-items: center;
   gap: var(--space-2);
@@ -440,7 +619,14 @@ input::placeholder { color: var(--text-faint); }
 .mid-controls { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .mid-controls .control-btn { flex: 0 0 auto; padding: 8px 10px; }
 .mid-controls .select { width: auto; padding-top: 8px; padding-bottom: 8px; }
+.mid-controls #m-tabs-count {
+  font-size: 11px; color: var(--text-tertiary);
+  padding-right: var(--space-2); white-space: nowrap;
+}
+.mid-controls .col-add-btn { width: 30px; height: 30px; }
 
+/* Same story: the board hides this, and display:flex would ignore that. */
+.tabs-search[hidden] { display: none; }
 .tabs-search {
   display: flex; align-items: center; gap: 7px;
   background: var(--bg-card);
@@ -488,9 +674,12 @@ input::placeholder { color: var(--text-faint); }
 }
 .dupe-banner button:hover { background: var(--accent-dim); }
 
-.tabs-empty { font-size: 12px; color: var(--text-faint); padding: var(--space-3) 2px; }
+.tabs-empty { font-size: 12px; color: var(--text-tertiary); padding: var(--space-3) 2px; }
 
-.tabs-stack { display: flex; flex-direction: column; gap: var(--space-3); }
+.tabs-stack { display: flex; flex-direction: column; gap: var(--space-5); }
+/* A `display` of its own beats the hidden attribute, so the board would
+   otherwise be laid out on top of a full, invisible tab list. */
+.tabs-stack[hidden] { display: none; }
 
 .tab-card {
   display: flex; align-items: center; gap: var(--space-4);
@@ -506,6 +695,11 @@ input::placeholder { color: var(--text-faint); }
   border-color: var(--accent);
   background: var(--accent-soft);
 }
+/* The selected tint lifts the background, so metadata that was legible on a
+   plain card drops below the floor. Lift the text with it — the row you're
+   focused on must not be the hardest one to read. */
+.tab-card.is-selected .tab-card-meta,
+.tab-card.is-selected .tab-card-meta span { color: var(--text-secondary); }
 .tab-card.done .tab-card-title { text-decoration: line-through; opacity: 0.55; }
 
 /* Favicon shown in place of a thumbnail in compact/minimal cards. */
@@ -521,7 +715,13 @@ input::placeholder { color: var(--text-faint); }
 /* Compact + minimal: a dense, borderless list of short rows. The big resting
    checkbox, its accent ring, and the 28px action buttons are all shrunk so the
    row height collapses; actions only appear on hover to keep rows clean. */
-.tabs-stack.is-compact .tab-section-body { gap: 2px; }
+.tabs-stack.is-compact .tab-section-body {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 2px var(--space-3);
+}
+.tabs-stack.is-minimal .tab-section-body {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+}
 .tabs-stack.is-compact .tab-card {
   padding: 4px 8px; gap: var(--space-2);
   background: transparent; border-color: transparent;
@@ -531,11 +731,14 @@ input::placeholder { color: var(--text-faint); }
 .tabs-stack.is-compact .tab-card.is-selected { background: var(--accent-soft); border-color: var(--accent); }
 .tabs-stack.is-compact .tab-card-title { font-size: 13px; margin-bottom: 0; }
 
-.tabs-stack.is-compact .tab-card .check {
+/* Every rule that resizes a `.check` has to out-specify the base rule in
+   tokens.css, which is `input[type="checkbox"].check` — a plain descendant
+   pair like `.tab-card .check` loses to it and does nothing at all. */
+.tabs-stack.is-compact .tab-card input[type="checkbox"].check {
   width: 16px; height: 16px; border-width: 1.5px; border-radius: 4px;
   box-shadow: none;
 }
-.tabs-stack.is-compact .tab-card .check:checked::after {
+.tabs-stack.is-compact .tab-card input[type="checkbox"].check::after {
   left: 4px; top: 0; width: 5px; height: 10px; border-width: 0 2px 2px 0;
 }
 
@@ -548,32 +751,28 @@ input::placeholder { color: var(--text-faint); }
 /* Minimal: tightest single-line row. */
 .tabs-stack.is-minimal .tab-card { padding: 2px 8px; }
 
-/* Two-column: cards flow two per row to fill the wide middle column. minmax(0,
-   1fr) keeps the tracks equal even when a title is long (default min-width:auto
-   would otherwise let a long card blow its column wider). */
-.tabs-stack.is-twocol .tab-section-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 2px var(--space-2);
-}
-.tabs-stack.is-twocol .tab-card { min-width: 0; }
 
 /* The done checkbox is the primary action on each card, so it reads loud at
-   rest: large hit area, a lighter fill that lifts it off the card, a bright
-   border, and a persistent soft accent ring. Hover/checked go full accent. */
-.tab-card .check {
+   rest: large hit area, a deep well, a bright border, and a persistent soft
+   accent ring. Hover widens the ring; checked takes the border to accent and
+   lets the shared fill flood the well. */
+.tab-card input[type="checkbox"].check {
   width: 26px; height: 26px; border-width: 2px;
   border-radius: 7px;
   border-color: var(--text-secondary);
-  background: var(--bg-hover);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
-.tab-card .check:hover {
+.tab-card input[type="checkbox"].check:hover {
   border-color: var(--accent);
   box-shadow: 0 0 0 4px var(--accent-soft);
 }
-.tab-card .check:checked { border-color: var(--accent); background: var(--accent); }
-.tab-card .check:checked::after { left: 9px; top: 4px; width: 6px; height: 12px; border-width: 0 2.5px 2.5px 0; }
+/* The resting border above is bright enough to tie with the base rule's
+   checked colour and win on order, so the accent has to be restated here. */
+.tab-card input[type="checkbox"].check:checked { border-color: var(--accent); }
+/* Geometry only, and applied in both states: a tick that changed size as it
+   scaled away would jump on the way out. The fill is the base rule's job —
+   setting a background here would paint over it before it could grow. */
+.tab-card input[type="checkbox"].check::after { left: 9px; top: 4px; width: 6px; height: 12px; border-width: 0 2.5px 2.5px 0; }
 
 .tab-card-thumb {
   width: 112px; min-width: 112px; aspect-ratio: 16 / 10;
@@ -604,6 +803,7 @@ input::placeholder { color: var(--text-faint); }
 .tab-card-meta > span:not(.tab-card-host) { flex: none; }
 .tab-card-meta-dot { color: var(--text-faint); }
 .tab-card-note { display: inline-flex; color: var(--accent); margin-left: auto; flex: none; }
+.tab-card-followed { color: var(--accent-text); }
 
 .tab-card-actions { display: flex; align-items: center; gap: 2px; flex: none; }
 .tab-card-open {
@@ -618,7 +818,7 @@ input::placeholder { color: var(--text-faint); }
   display: flex; align-items: center; justify-content: center;
   width: 24px; height: 28px; padding: 0; flex: none;
   background: transparent; border: 0.5px solid transparent; border-radius: var(--radius-sm);
-  color: var(--text-faint); cursor: grab;
+  color: var(--text-tertiary); cursor: grab;
 }
 .tab-card-grip:hover { color: var(--text-secondary); background: var(--bg-hover); }
 .tab-card-grip:focus-visible { outline: none; border-color: var(--accent); color: var(--text-primary); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -629,27 +829,76 @@ input::placeholder { color: var(--text-faint); }
 .tab-card.drop-before { box-shadow: inset 0 2px 0 0 var(--accent); }
 .tab-card.drop-after { box-shadow: inset 0 -2px 0 0 var(--accent); }
 
-/* --- RIGHT: Detail pane --- */
-.detail-pane { display: flex; flex-direction: column; gap: var(--space-3); height: 100%; }
+/* --- Detail drawer: slides over the list instead of owning a column ---
+   Nothing is shown at rest, so the tab list keeps the whole page until you
+   actually ask about one tab. */
+.scrim {
+  position: fixed; inset: 0; z-index: 40;
+  background: rgba(0, 0, 0, 0.55);
+  animation: scrim-in 0.16s ease;
+}
+.scrim[hidden] { display: none; }
+@keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
+
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 41;
+  width: 420px; max-width: 92vw;
+  display: flex; flex-direction: column;
+  padding: var(--space-5);
+  background: var(--bg-surface);
+  border-left: 0.5px solid var(--border-strong);
+  box-shadow: -18px 0 44px rgba(0, 0, 0, 0.5);
+  overflow-y: auto;
+  animation: drawer-in 0.18s ease;
+}
+.drawer[hidden] { display: none; }
+@keyframes drawer-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to   { transform: none; opacity: 1; }
+}
+
+/* Pinned: the same panel, but a real column in the flex shell rather than an
+   overlay. One boolean, no second component — the preview you want beside the
+   list is just the drawer holding still. */
+.drawer.is-pinned {
+  /* inset first: it resets the overlay's top/right/bottom, so top must follow. */
+  inset: auto; position: sticky; top: 0;
+  flex: 0 0 400px; width: 400px; max-width: 400px;
+  height: 100vh;
+  border-left: 0.5px solid var(--border);
+  box-shadow: none;
+  animation: none;
+}
+.drawer.is-pinned #m-drawer-close { display: none; }
+.drawer.is-pinned #m-drawer-pin { background: var(--accent-soft); color: var(--accent-text); }
+
+.drawer-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-3); margin-bottom: var(--space-4); flex: none;
+}
+.drawer-head-actions { display: flex; align-items: center; gap: 4px; }
+
+/* Shown only while pinned with nothing selected. */
 .detail-empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: var(--space-3);
+  gap: var(--space-3); flex: 1;
   padding: var(--space-6) var(--space-4);
-  text-align: center;
-  color: var(--text-tertiary);
-  flex: 1;
+  text-align: center; color: var(--text-tertiary);
 }
-/* The hidden attribute must beat the explicit display values above. */
-.detail-empty[hidden],
-.detail-content[hidden] { display: none; }
-.detail-content { display: flex; flex-direction: column; gap: var(--space-3); }
+.detail-empty[hidden] { display: none; }
+.detail-empty p { font-size: 12px; line-height: 1.5; max-width: 220px; }
 .empty-icon {
   display: flex; align-items: center; justify-content: center;
-  width: 56px; height: 56px;
+  width: 52px; height: 52px;
   background: var(--bg-card); border-radius: 50%;
-  color: var(--text-faint);
+  color: var(--text-tertiary);
 }
-.detail-empty p { font-size: 12px; line-height: 1.5; max-width: 220px; }
+.drawer-title {
+  font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.detail-content { display: flex; flex-direction: column; gap: var(--space-3); flex: 1 1 auto; }
+.detail-content[hidden] { display: none; }
 
 .detail-preview {
   width: 100%; aspect-ratio: 16 / 10;
@@ -667,11 +916,31 @@ input::placeholder { color: var(--text-faint); }
 }
 .detail-url {
   font-family: var(--font-mono); font-size: 11px;
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none; word-break: break-all;
   display: inline-block;
 }
 .detail-url:hover { text-decoration: underline; }
+
+/* Notice shown when follow-navigation has moved this tab's link */
+.detail-followed {
+  display: flex; align-items: flex-start; gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--bg-base); border-radius: var(--radius-md);
+  font-size: 11px; color: var(--text-tertiary);
+}
+.detail-followed-text { flex: 1; min-width: 0; line-height: 1.5; }
+.detail-followed-url {
+  display: block; margin-top: 2px;
+  font-family: var(--font-mono); color: var(--text-secondary);
+  word-break: break-all;
+}
+.detail-followed-revert {
+  flex: none;
+  font-family: var(--font-ui); font-size: 11px; font-weight: 500;
+  color: var(--accent-text); background: none; border: 0; padding: 0; cursor: pointer;
+}
+.detail-followed-revert:hover { text-decoration: underline; }
 
 .detail-meta {
   display: grid; grid-template-columns: auto 1fr;
@@ -734,37 +1003,6 @@ input::placeholder { color: var(--text-faint); }
 .icon-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .icon-btn.primary:hover { background: var(--accent-dim); border-color: var(--accent-dim); color: var(--on-accent); }
 
-/* --- Bottom dock: a fourth card sitting below the three columns --- */
-.dock {
-  position: sticky;
-  bottom: 0;
-  flex: none;
-  /* Inset to match the modal's horizontal padding so the card's edges line up
-     with the column block above it. */
-  padding: 0 var(--space-5) var(--space-4);
-}
-/* Styled as a card, matching the .col chrome above. */
-.dock-inner {
-  width: 100%;
-  margin: 0;
-  background: var(--bg-surface);
-  border: 0.5px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4) var(--space-5);
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--space-6);
-  align-items: center;
-}
-.dock-progress {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-4);
-}
-.dock-bar-block { display: flex; flex-direction: column; gap: 4px; }
-.dock-bar-head {
-  display: flex; align-items: center; justify-content: space-between;
-}
 .bar-label {
   font-size: 11px; color: var(--text-tertiary);
   letter-spacing: 0.04em; text-transform: uppercase;
@@ -784,23 +1022,414 @@ input::placeholder { color: var(--text-faint); }
 .m-bar-time.tone-warning .m-bar-fill { background: var(--warning); }
 .m-bar-time.tone-danger .m-bar-fill { background: var(--danger); }
 
-.dock-actions { display: flex; gap: var(--space-2); }
-.dock-actions button {
-  font-family: var(--font-ui); font-size: 12px; font-weight: 500;
-  padding: 7px 14px; border-radius: var(--radius-md); cursor: pointer;
-  white-space: nowrap;
-}
-.btn-openall { background: var(--accent); border: none; color: var(--on-accent); }
-.btn-openall:hover { background: var(--accent-dim); }
-.btn-delete { background: var(--bg-card); border: 0.5px solid var(--border-strong); color: var(--text-secondary); }
-.btn-delete:hover { color: var(--danger); border-color: var(--danger); }
-/* Armed (second-click) state for the two-step delete confirm. */
-.btn-delete.is-armed { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
-.btn-delete.is-armed:hover { color: var(--on-accent); }
+/* --- Board: several groups side by side ---
+   Panels flow into an auto-filling grid and are reordered by dragging their
+   headers. The arrangement is an order, not coordinates: it reflows on resize
+   instead of leaving panels stranded off-screen. */
+/* The board's home is the rail; this is its stand-in for when the rail is not
+   on screen, so it appears only at the width that hides the rail. */
+.board-toggle { display: none; }
 
-/* Toast: transient confirmation with an optional Undo, floats above the dock. */
+.board-add-wrap { position: relative; flex: none; }
+.board-add-wrap[hidden] { display: none; }
+#m-board-add-pop { top: calc(100% + 6px); left: 0; right: auto; max-height: 320px; overflow-y: auto; }
+
+/* --- Board: your groups as columns ---
+   The board is the one layout that takes the whole viewport. Columns are as
+   tall as they need to be up to the window, each scrolling its own tabs, and
+   the board scrolls sideways — so adding a group costs width you can scroll to
+   rather than pushing every other column down a row. */
+body.is-board { overflow: hidden; }
+body.is-board .shell { height: 100vh; min-height: 0; }
+body.is-board .page {
+  display: flex; flex-direction: column;
+  height: 100vh; min-height: 0; overflow: hidden;
+}
+body.is-board .content {
+  display: flex; flex-direction: column;
+  flex: 1 1 auto; min-height: 0;
+}
+
+.board {
+  display: flex; align-items: flex-start; gap: var(--space-3);
+  flex: 1 1 auto; min-height: 0;
+  overflow-x: auto; overflow-y: hidden;
+  padding-bottom: var(--space-2);
+  scrollbar-gutter: stable;
+}
+.board[hidden] { display: none; }
+.board.is-drop-target {
+  outline: 1px dashed var(--accent);
+  outline-offset: 6px;
+  border-radius: var(--radius-lg);
+}
+.board-empty {
+  flex: 1 1 auto;
+  padding: var(--space-6);
+  text-align: center; font-size: 12.5px; line-height: 1.6;
+  color: var(--text-tertiary);
+  background: var(--bg-surface);
+  border: 0.5px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+
+.board-panel {
+  display: flex; flex-direction: column; min-width: 0;
+  flex: 0 0 300px; width: 300px; max-height: 100%;
+  background: var(--bg-surface);
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  transition: border-color 0.12s ease;
+}
+.board-panel:hover { border-color: var(--border-strong); }
+.board-panel.is-dragging { opacity: 0.45; }
+.board-panel.drop-before { box-shadow: inset 3px 0 0 0 var(--accent); }
+.board-panel.drop-after { box-shadow: inset -3px 0 0 0 var(--accent); }
+
+/* Folded: the column keeps its place in the order but stops spending width. */
+.board-panel.is-collapsed { flex: 0 0 38px; width: 38px; height: 100%; position: relative; }
+/* Progress up the spine, in the group's own colour. Behind the head's content
+   and click-through, so it reads as the column being filled rather than as
+   another thing on it. `--spine-pct` and `--spine-color` are set per panel. */
+.board-panel.is-collapsed::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+  height: var(--spine-pct, 0%);
+  background: var(--spine-color, var(--accent));
+  opacity: 0.16; pointer-events: none;
+  transition: height 0.2s ease;
+}
+.board-panel.is-collapsed > * { position: relative; z-index: 1; }
+/* A spine you can file into: the drop target for a tab dragged from another
+   column. Whole-group drops keep the accent inset border; this is a fill, so
+   the two gestures don't look alike mid-drag. */
+.board-panel.is-collapsed.is-tab-target {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.board-panel.is-collapsed .board-panel-head {
+  flex-direction: column; height: 100%; padding: 9px 0;
+  border-bottom: none; gap: 10px;
+}
+.board-panel.is-collapsed .board-panel-name {
+  writing-mode: vertical-rl;
+  flex: 1 1 auto; min-height: 0; width: auto; text-align: left;
+}
+.board-panel.is-collapsed .board-panel-count { writing-mode: vertical-rl; }
+.board-panel.is-collapsed .board-panel-actions { display: none; }
+.board-panel.is-collapsed .board-panel-chevron { transform: rotate(180deg); }
+
+.board-panel-head {
+  display: flex; align-items: center; gap: var(--space-2); flex: none;
+  padding: 8px var(--space-3) 8px 6px;
+  border-bottom: 0.5px solid var(--border);
+  cursor: grab;
+}
+.board-panel-head:active { cursor: grabbing; }
+.board-panel-fold { color: var(--text-tertiary); }
+.board-panel-chevron { transition: transform 0.15s ease; }
+/* The per-column actions are hover furniture: three icons per column, times a
+   screenful of columns, is a wall of buttons nobody is reading. */
+.board-panel-actions {
+  display: flex; gap: 1px; flex: none;
+  opacity: 0; transition: opacity 0.12s ease;
+}
+.board-panel:hover .board-panel-actions,
+.board-panel:focus-within .board-panel-actions { opacity: 1; }
+.board-panel-dot { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.board-panel-name {
+  flex: 1; min-width: 0; font-size: 12.5px; font-weight: 500; color: var(--text-primary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.board-panel-count { flex: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-tertiary); }
+.board-panel-btn {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  width: 22px; height: 22px; padding: 0;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  color: var(--text-tertiary); cursor: pointer;
+}
+.board-panel-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+.board-panel-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  padding: 5px; display: flex; flex-direction: column; gap: 1px;
+}
+.board-panel-empty { padding: var(--space-3); font-size: 11.5px; color: var(--text-tertiary); }
+
+.board-row {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%;
+  padding: 5px 6px; border-radius: var(--radius-sm);
+  background: transparent; border: none; cursor: pointer; text-align: left;
+  font-family: var(--font-ui);
+}
+.board-row:hover { background: var(--bg-card); }
+/* Targets the shared favicon element by descent, so the globe fallback it swaps
+   itself for when an icon fails to load is sized the same as the icon was. */
+.board-row .tab-card-fav {
+  width: 14px; height: 14px; flex: none;
+  border-radius: 3px; object-fit: contain; color: var(--text-tertiary);
+}
+.board-row-title {
+  flex: 1; min-width: 0; font-size: 12px; color: var(--text-secondary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.board-row:hover .board-row-title { color: var(--text-primary); }
+.board-row.done .board-row-title { text-decoration: line-through; opacity: 0.5; }
+.board-row input[type="checkbox"].check { width: 15px; height: 15px; border-width: 1.5px; }
+/* Done tabs fold into a block at the foot of a column, and the block exists
+   only when there is something finished to put in it. */
+.board-done { display: flex; flex-direction: column; margin-top: 2px; }
+.board-done-head {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  padding: 5px 6px; border-radius: var(--radius-sm);
+  background: transparent; border: none; cursor: pointer; text-align: left;
+  font-family: var(--font-ui); font-size: 10px;
+  letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.board-done-head:hover { background: var(--bg-card); color: var(--text-secondary); }
+.board-done-head:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
+.board-done-label { flex: 1; }
+.board-done-count { flex: none; font-size: 10.5px; text-transform: none; }
+.board-done-chevron { flex: none; transition: transform 0.15s ease; }
+.board-done.is-open .board-done-chevron { transform: rotate(90deg); }
+.board-done-body { display: none; flex-direction: column; gap: 1px; }
+.board-done.is-open .board-done-body { display: flex; }
+
+/* Row density. A column is a fixed 300px in a sideways-scrolling row, so the
+   scale here is about how many rows fit, not how much each one shows: the steps
+   take back padding first, then the favicon. */
+.board.is-rows-compact .board-row { padding: 2px 6px; }
+.board.is-rows-compact .board-row .tab-card-fav { width: 12px; height: 12px; }
+.board.is-rows-compact .board-row-title { font-size: 11.5px; }
+.board.is-rows-compact .board-row input[type="checkbox"].check { width: 13px; height: 13px; }
+.board.is-rows-minimal .board-row { padding: 1px 6px; gap: 6px; }
+.board.is-rows-minimal .board-row .tab-card-fav { display: none; }
+.board.is-rows-minimal .board-row-title { font-size: 11.5px; }
+.board.is-rows-minimal .board-row input[type="checkbox"].check { width: 12px; height: 12px; }
+.board.is-rows-minimal .board-panel-body { gap: 0; }
+
+.board-row.is-dragging { opacity: 0.4; }
+.board-row.drop-before { box-shadow: inset 0 2px 0 0 var(--accent); }
+.board-row.drop-after { box-shadow: inset 0 -2px 0 0 var(--accent); }
+
+/* The grip holds its space rather than appearing on hover: a row that grew a
+   button under the cursor would shove its own title sideways as you read it. */
+.board-row-grip {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  width: 14px; height: 18px; padding: 0;
+  background: transparent; border: none; border-radius: 3px;
+  color: var(--text-tertiary); cursor: grab;
+  opacity: 0; transition: opacity 0.12s ease;
+}
+.board-row:hover .board-row-grip { opacity: 1; }
+.board-row-grip:focus-visible {
+  opacity: 1; outline: none; box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.board-row-grip:active { cursor: grabbing; }
+
+/* --- Spine peek: what a folded column is holding ---
+   Fixed rather than absolute because the board clips its own overflow, and
+   click-through because it is an answer, not a place to go: the pointer stays
+   on the spine, which is what keeps the peek up. */
+.board-peek {
+  position: fixed; z-index: 50; pointer-events: none;
+  width: 232px; padding: 8px;
+  display: flex; flex-direction: column; gap: 2px;
+  background: var(--bg-surface);
+  border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+.board-peek[hidden] { display: none; }
+.board-peek-head {
+  display: flex; align-items: center; gap: 7px;
+  padding: 2px 4px 6px;
+  border-bottom: 0.5px solid var(--border);
+  margin-bottom: 4px;
+}
+.board-peek-name {
+  flex: 1; min-width: 0; font-size: 12px; font-weight: 500; color: var(--text-primary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.board-peek-count { flex: none; font-size: 10.5px; color: var(--text-tertiary); }
+.board-peek-row {
+  font-size: 11.5px; color: var(--text-secondary);
+  padding: 2px 4px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.board-peek-more, .board-peek-empty {
+  font-size: 11px; color: var(--text-tertiary); padding: 3px 4px 1px;
+}
+
+/* --- Command palette: search across every group ---
+   Deliberately a keystroke rather than a permanent field: cross-group search is
+   the thing you want twice a day, not the thing you want on screen all day. */
+.palette {
+  position: fixed; inset: 0; z-index: 70;
+  display: flex; justify-content: center; align-items: flex-start;
+  padding: 12vh var(--space-4) var(--space-4);
+  background: rgba(0, 0, 0, 0.55);
+  animation: scrim-in 0.12s ease;
+}
+.palette[hidden] { display: none; }
+.palette-box {
+  width: 100%; max-width: 620px;
+  display: flex; flex-direction: column; max-height: 70vh;
+  background: var(--bg-surface);
+  border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+.palette-input-row {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-4); flex: none;
+  border-bottom: 0.5px solid var(--border);
+  color: var(--text-tertiary);
+}
+.palette-input-row input {
+  flex: 1; min-width: 0;
+  background: transparent; border: none; box-shadow: none !important;
+  padding: 0; font-family: var(--font-ui); font-size: 15px;
+  color: var(--text-primary);
+}
+.palette-input-row input:focus { outline: none; }
+.palette-kbd {
+  font-family: var(--font-mono); font-size: 10px; color: var(--text-tertiary);
+  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  border-radius: 4px; padding: 2px 5px; flex: none;
+}
+
+.palette-results { overflow-y: auto; padding: 6px; flex: 1 1 auto; }
+.palette-section {
+  padding: var(--space-3) 8px 4px;
+  font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.palette-item {
+  display: flex; align-items: center; gap: var(--space-3); width: 100%;
+  padding: 8px 10px; border-radius: var(--radius-sm);
+  background: transparent; border: none; cursor: pointer; text-align: left;
+  font-family: var(--font-ui);
+}
+.palette-item:hover { background: var(--bg-card); }
+.palette-item.is-cursor { background: var(--accent-soft); }
+.palette-dot { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.palette-fav { width: 16px; height: 16px; flex: none; border-radius: 3px; object-fit: contain; }
+.palette-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.palette-title {
+  font-size: 12.5px; color: var(--text-primary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.palette-sub {
+  font-size: 11px; color: var(--text-tertiary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.palette-group {
+  flex: none; font-size: 10.5px; color: var(--text-secondary);
+  background: var(--bg-card); border-radius: var(--radius-sm); padding: 2px 8px;
+  max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.palette-empty { padding: var(--space-5); text-align: center; font-size: 12px; color: var(--text-tertiary); }
+.palette-foot {
+  display: flex; gap: var(--space-4); flex: none;
+  padding: 8px var(--space-4);
+  border-top: 0.5px solid var(--border);
+  font-size: 10.5px; color: var(--text-tertiary);
+}
+.palette-foot span { display: flex; align-items: center; gap: 4px; }
+
+/* --- Add tabs: paste a link, or pick from what's already open ---
+   Adding used to be a bare URL field, which assumed you had the link in your
+   clipboard. Most of the time the page is simply already open, so the tabs you
+   have are the list, and pasting is the row above it. */
+.addlinks {
+  position: fixed; inset: 0; z-index: 80;
+  display: flex; justify-content: center; align-items: flex-start;
+  padding: 10vh var(--space-4) var(--space-4);
+  background: rgba(0, 0, 0, 0.55);
+  animation: scrim-in 0.12s ease;
+}
+.addlinks[hidden] { display: none; }
+.addlinks-box {
+  width: 100%; max-width: 560px;
+  display: flex; flex-direction: column; max-height: 76vh;
+  background: var(--bg-surface);
+  border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+.addlinks-head {
+  display: flex; align-items: center; gap: var(--space-3); flex: none;
+  padding: var(--space-4) var(--space-4) var(--space-3);
+}
+.addlinks-title {
+  flex: 1; min-width: 0; margin: 0;
+  font-size: 14px; font-weight: 500; color: var(--text-primary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.addlinks-paste {
+  display: flex; gap: 6px; flex: none;
+  padding: 0 var(--space-4) var(--space-4);
+}
+.addlinks-paste input {
+  flex: 1; min-width: 0;
+  padding: 8px 10px; font-size: 12px;
+  background: var(--bg-card); color: var(--text-primary);
+  border: 0.5px solid var(--border-strong); border-radius: var(--radius-md);
+}
+.addlinks-paste input:focus { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.addlinks-paste input.is-invalid { border-color: var(--danger); }
+.addlinks-paste .btn-primary { flex: none; padding: 8px 12px; font-size: 12px; }
+
+.addlinks-sub {
+  display: flex; align-items: baseline; justify-content: space-between; flex: none;
+  gap: var(--space-3); padding: 0 var(--space-4) 6px;
+  border-top: 0.5px solid var(--border); padding-top: var(--space-3);
+}
+.addlinks-selectall {
+  flex: none; background: transparent; border: none; cursor: pointer;
+  font-family: var(--font-ui); font-size: 11.5px; color: var(--accent-text);
+  padding: 2px 4px;
+}
+.addlinks-selectall:hover { text-decoration: underline; }
+.addlinks-selectall[hidden] { display: none; }
+
+.addlinks-list { flex: 1 1 auto; overflow-y: auto; padding: 0 8px 6px; }
+.addlinks-row {
+  display: flex; align-items: center; gap: var(--space-3); width: 100%;
+  padding: 7px 8px; border-radius: var(--radius-sm); cursor: pointer;
+}
+.addlinks-row:hover { background: var(--bg-card); }
+.addlinks-row.is-saved { opacity: 0.5; cursor: default; }
+.addlinks-row.is-saved:hover { background: transparent; }
+.addlinks-row input[type="checkbox"].check { flex: none; width: 16px; height: 16px; border-width: 1.5px; }
+.addlinks-row .tab-card-fav { width: 16px; height: 16px; flex: none; border-radius: 3px; }
+.addlinks-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.addlinks-row-title {
+  font-size: 12.5px; color: var(--text-primary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.addlinks-row-sub {
+  font-size: 11px; color: var(--text-tertiary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.addlinks-empty { padding: var(--space-5); text-align: center; font-size: 12px; color: var(--text-tertiary); }
+
+.addlinks-foot {
+  display: flex; align-items: center; gap: var(--space-2); flex: none;
+  padding: var(--space-3) var(--space-4);
+  border-top: 0.5px solid var(--border);
+}
+.addlinks-count { flex: 1; font-size: 11.5px; color: var(--text-tertiary); }
+.addlinks-foot .btn-primary { padding: 8px 12px; font-size: 12px; }
+.addlinks-foot .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Toast: transient confirmation with an optional Undo. */
 .toast {
-  position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%);
+  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
   display: flex; align-items: center; gap: var(--space-3);
   background: var(--bg-hover); border: 0.5px solid var(--border-strong);
   border-radius: var(--radius-md); padding: 10px 12px 10px 14px;
@@ -810,22 +1439,27 @@ input::placeholder { color: var(--text-faint); }
 .toast[hidden] { display: none; }
 .toast-action {
   font-family: var(--font-ui); font-size: 12px; font-weight: 500;
-  color: var(--accent); background: transparent; border: none;
+  color: var(--accent-text); background: transparent; border: none;
   padding: 2px 4px; cursor: pointer;
 }
-.toast-action:hover { color: var(--accent-dim); text-decoration: underline; }
+.toast-action:hover { color: var(--accent); text-decoration: underline; }
 
-/* Allow horizontal scroll rather than collapse, so the 3-column layout always
-   stays visible at typical viewport widths. The page only stacks when the
-   browser is genuinely narrow (mobile / extremely small windows). */
+/* The layout is a single column that reflows on its own — the card grid
+   auto-fills, the settings grid auto-fits — so narrow windows need only a few
+   nudges rather than a separate stacked layout. */
 @media (max-width: 720px) {
-  /* Stack the columns and let the page itself scroll, rather than each column
-     scrolling inside a zero-height grid row. */
-  body { display: block; }
-  .modal { min-height: 100vh; }
-  .modal-body { grid-template-columns: 1fr; min-height: 0; }
-  .col { min-height: auto; overflow: visible; }
-  .dock-inner { grid-template-columns: 1fr; gap: var(--space-3); }
-  .dock-actions { justify-content: stretch; }
-  .dock-actions button { flex: 1; }
+  .sidebar { display: none; }
+  .board-toggle { display: flex; }
+  /* One column open at a time (the board folds the rest — see isColumnCollapsed),
+     so the open one takes the width that is left rather than a fixed 300px with
+     the next column peeking in from off-screen. */
+  .board-panel { flex: 1 1 auto; width: auto; min-width: 0; }
+  .board-panel.is-collapsed { flex: 0 0 38px; width: 38px; }
+  .page { padding: var(--space-4) var(--space-4) var(--space-5); }
+  .palette { padding-top: 6vh; }
+  .head-name, .head-name-input { font-size: 17px; }
+  .btn-head-primary span { display: none; }
+  .btn-head-primary { padding: 8px 10px; }
+  .bars { flex: 1 1 100%; }
+  .drawer { width: 100%; max-width: 100%; }
 }

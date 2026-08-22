@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <!-- Edited flows served from cache report the previous run's results, which is
+       worse than reporting none. If the harness itself looks stale, hard-reload. -->
+  <meta http-equiv="cache-control" content="no-store" />
+  <title>Tabbit harness</title>
+  <style>
+    body { margin: 0; background: #0D0D0D; }
+    #surface { width: 560px; }
+    #status {
+      position: fixed; right: 0; top: 0; z-index: 999;
+      font: 11px ui-monospace, monospace; color: #4ECB8D;
+      background: #161618; padding: 6px 10px; border-bottom-left-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div id="status">booting…</div>
+  <div id="surface"></div>
+
+  <script type="module">
+    /**
+     * Load a real Tabbit surface into an ordinary page so its flows can be
+     * driven and asserted against. The surface's own HTML and scripts are the
+     * ones that ship — only `chrome.*` is faked (see mock-chrome.js).
+     *
+     * ?surface=popup|modal   which page to mount (default popup)
+     * ?groupId=…             forwarded to the detail page
+     */
+    import { installMockChrome, fakeTabs } from "./mock-chrome.js";
+
+    const params = new URLSearchParams(location.search);
+    const which = params.get("surface") === "modal" ? "modal" : "popup";
+    const status = document.getElementById("status");
+
+    const GROUPS = [
+      {
+        id: "g-alpha", name: "Reading list", color: "blue",
+        createdAt: Date.now() - 3 * 86400000,
+        deadline: Date.now() + 4 * 86400000,
+        reminderMode: "consistency", reminderCount: 3,
+        pinned: false, archived: false, tags: ["research"],
+        followNavigation: false, repeat: "none", lastResetAt: null,
+        lastOpenedAt: null,
+        tabs: [
+          { id: "t1", url: "https://example.com/one", title: "Chapter one", favIconUrl: "", previewKey: null, addedAt: Date.now(), done: false, note: "", preDoneIndex: null, lastOpenedAt: null, scrollY: 0 },
+          { id: "t2", url: "https://example.com/two", title: "Chapter two", favIconUrl: "", previewKey: null, addedAt: Date.now(), done: true, note: "a note", preDoneIndex: 1, lastOpenedAt: null, scrollY: 0 },
+        ],
+      },
+      {
+        id: "g-beta", name: "Shipping", color: "green",
+        createdAt: Date.now() - 86400000, deadline: null,
+        reminderMode: "quick", reminderCount: 0,
+        pinned: true, archived: false, tags: [],
+        followNavigation: true, repeat: "weekly", lastResetAt: null,
+        lastOpenedAt: null, tabs: [],
+      },
+    ];
+
+    const chrome = installMockChrome({
+      groups: structuredClone(GROUPS),
+      settings: { defaultMode: "consistency", defaultReminderCount: 3, popupLayout: "list" },
+      tabs: fakeTabs(5),
+    });
+
+    // Pull in the shipped markup rather than a copy of it, so the harness can
+    // never drift from the page it claims to be testing. Only the stylesheet
+    // href is rewritten — it is relative to the surface's own folder.
+    const html = await (await fetch(`../${which}/${which}.html`)).text();
+    const doc = new DOMParser().parseFromString(html, "text/html");
+
+    doc.querySelectorAll("link[rel=stylesheet]").forEach((link) => {
+      const el = document.createElement("link");
+      el.rel = "stylesheet";
+      el.href = `../${which}/${link.getAttribute("href")}`;
+      document.head.appendChild(el);
+    });
+
+    // Every body child, not just the main wrapper: the detail page keeps its
+    // scrim, command palette, add-tabs dialog and toast as siblings of .shell,
+    // and its boot touches them before the first render.
+    const surface = document.getElementById("surface");
+    [...doc.body.children].forEach((el) => {
+      if (el.tagName !== "SCRIPT") surface.appendChild(document.importNode(el, true));
+    });
+    // The detail page reads its target off the query string.
+    if (which === "modal" && !params.get("groupId")) {
+      history.replaceState(null, "", `${location.pathname}?surface=modal&groupId=g-alpha`);
+    }
+
+    // The surface registers its entry point on DOMContentLoaded, which fired
+    // before this import resolved — so it gets replayed once, by hand.
+    await import(`../${which}/${which}.js`);
+    document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+
+    // Assertions poll this: module loading and the surface's own first render
+    // are both async, so "the page is up" is not the same as "boot finished".
+    await new Promise((r) => setTimeout(r, 300));
+    globalThis.__harness = { chrome, which, seed: GROUPS };
+    status.textContent = `ready · ${which}`;
+    document.title = `harness ready · ${which}`;
+
+    // ?run=1 runs the flow file for this surface and reports into the page, so
+    // a run is one navigation rather than a script pasted into a console.
+    if (params.get("run")) {
+      // Cache-busted: an edited flow file that the browser serves from cache
+      // reports the previous run's results, which is worse than no results.
+      const { run } = await import(`./flows.${which}.js?v=${Date.now()}`);
+      const { pass, fail, lines } = await run(chrome);
+      globalThis.__results = { pass, fail, lines };
+      status.textContent = `${pass} passed, ${fail} failed`;
+      status.style.color = fail ? "#E55B5B" : "#4ECB8D";
+      document.title = fail ? `FAIL ${fail} · ${which}` : `PASS ${pass} · ${which}`;
+      const pre = document.createElement("pre");
+      pre.style.cssText = "color:#9B9BA5;font:11px ui-monospace,monospace;padding:12px;white-space:pre-wrap";
+      pre.textContent = lines.join("\n");
+      document.body.appendChild(pre);
+    }
+  </script>
+</body>
+</html>
