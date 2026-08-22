@@ -41,6 +41,29 @@ export const MODES = {
 };
 
 /**
+ * How often a group unticks itself.
+ * @typedef {Object} Repeat
+ * @property {string} key          Stable identifier stored on the group.
+ * @property {string} label        Human-readable name shown in the UI.
+ * @property {number} [ms]         Fixed period in ms, when it is a fixed one.
+ * @property {number} [months]     Calendar months, for periods that aren't fixed.
+ */
+
+/**
+ * Repeat cycles for a group. A recurring group clears every tab's done flag
+ * when its period elapses and rolls its deadline forward — a weekly reading
+ * list starts fresh each week instead of being manually unticked.
+ * @readonly
+ * @type {Object<string, Repeat>}
+ */
+export const REPEATS = {
+  none:    { key: "none",    label: "Never" },
+  daily:   { key: "daily",   label: "Daily",   ms: 24 * 60 * 60 * 1000 },
+  weekly:  { key: "weekly",  label: "Weekly",  ms: 7 * 24 * 60 * 60 * 1000 },
+  monthly: { key: "monthly", label: "Monthly", months: 1 },
+};
+
+/**
  * A selectable tab group color.
  * @typedef {Object} GroupColor
  * @property {string} key Stable color identifier.
@@ -87,26 +110,60 @@ export const ACCENT = "#6366F1";
 export const DEFAULT_SETTINGS = {
   defaultMode: MODES.consistency.key,
   defaultReminderCount: 3,
-  // How tab previews render. "thumb": image thumbnails. "compact": favicon +
-  // title + metadata rows. "minimal": favicon + title only (one line), with the
-  // metadata revealed on hover.
-  previewStyle: "thumb",
+  // Popup layout: "list" (every group, all tabs) or "switcher" (one group).
+  popupLayout: "list",
+  // Detail page: "list" (one group in depth) or "board" (several groups side by
+  // side). The board's contents are a personal arrangement, so they persist as
+  // an ordered list of group ids rather than as coordinates — an order survives
+  // a window resize, positions don't.
+  detailView: "list",
+  boardGroupIds: [],
+  // Board columns folded to a spine. A parked group keeps its place in the
+  // order without spending width, so a wide board stays reachable without
+  // horizontal scrolling.
+  boardCollapsedIds: [],
+  // Popup tab density, applied to whichever layout is showing. "thumb": image
+  // tiles. "compact": favicon + title + meta. "minimal": favicon + title on one
+  // line, with the meta in the row's tooltip.
+  previewStyle: "compact",
   // When false, the service worker stops capturing page screenshots as you
   // browse — saves storage at the cost of image thumbnails.
   capturePreviews: true,
-  // Modal (group-detail) tab list density: "thumb" (image cards), "compact"
-  // (favicon + title + meta), or "minimal" (favicon + title only, meta on
-  // hover). Optionally lay non-thumb cards out two-per-row.
+  // Group-detail tab list density: "thumb" (image cards), "compact" (favicon +
+  // title + meta), or "minimal" (favicon + title only, meta on hover). The
+  // popup has no density setting — it picks from the group's size.
   modalTabStyle: "thumb",
-  modalTwoColumn: false,
+  // Board column row density: "comfortable" (as the list view's rows have
+  // always been), "compact" (tighter, smaller favicon), or "minimal" (title
+  // only). A column is a fixed 300px in a sideways-scrolling row, so density
+  // here buys rows on screen rather than detail per row.
+  boardRowStyle: "comfortable",
 };
 
 /**
- * Preview styles in cycle order, used by the popup's preview-style toggle.
+ * Tab-list densities in cycle order, used by the detail page's density toggle.
  * @readonly
  * @type {ReadonlyArray<"thumb"|"compact"|"minimal">}
  */
 export const PREVIEW_STYLES = ["thumb", "compact", "minimal"];
+
+/**
+ * Board row densities in cycle order. A separate scale from {@link
+ * PREVIEW_STYLES}: a board row has never carried a thumbnail, so the steps are
+ * about how much vertical room a row spends, not what it shows.
+ * @readonly
+ * @type {ReadonlyArray<"comfortable"|"compact"|"minimal">}
+ */
+export const BOARD_ROW_STYLES = ["comfortable", "compact", "minimal"];
+
+/**
+ * Below this width the board shows one column at a time: a full-width column
+ * plus spines, rather than a sideways scroll through columns that don't fit.
+ * Matches the `max-width: 720px` breakpoint in the detail page's stylesheet.
+ * @readonly
+ * @type {number}
+ */
+export const BOARD_NARROW_PX = 720;
 
 /**
  * Keys used in `chrome.storage.local`.

@@ -7,6 +7,232 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Board row density.** The density button in the toolbar now means the board
+  when the board is showing: **comfortable → compact → minimal**, cycling the
+  same way the tab list's own density does. The steps take back padding first
+  and then the favicon, because a column is a fixed 300 px in a sideways
+  scroll — density there buys rows on screen, not detail per row. Stored
+  separately from `modalTabStyle`: a 300 px column and a full-width card list
+  want different answers.
+- **Folded columns do more than hold a place.**
+  - **A spine paints its own progress**, filling up its height in the group's
+    colour. `3/12` rotated ninety degrees is something you decode.
+  - **Hovering a spine peeks at what it holds** — the group's name, its count,
+    and the first few undone tabs — so you can check a folded column without
+    unfolding it. Click-through and positioned against the viewport, since the
+    board clips its own overflow.
+  - **A spine accepts tabs dragged from another column**, and files them into
+    that group. The one way tabs cross groups on the board, so parking a group
+    doesn't stop you filing into it; it lands above the group's done tabs and
+    comes with an **Undo**, because a drag that ends one spine over is easy to
+    do by accident.
+- **Fold all / Unfold all**, next to *Add group*. Folding was a click per
+  column in both directions; parking the whole board and getting it back are
+  each one click now.
+- **The board fits a narrow window.** Under 720 px the board becomes an
+  accordion — one full-width column, the rest spines — instead of a sideways
+  scroll through 300 px columns that don't fit. Which column is open lives in
+  localStorage, not in `boardCollapsedIds`: it describes the window, not the
+  arrangement, so widening gives back the board you had.
+
+### Fixed
+- **The board kept showing controls it had told to leave.** `.col-add-btn`
+  declares `display: flex`, which beats the `[hidden]` attribute the board sets
+  on it — so **Add tabs** stayed on screen there, and fired against whichever
+  group the page had been opened on rather than any column in front of you. The
+  same class-beats-attribute fix the stylesheet already carries for
+  `.head-status`, `.tabs-search` and `.tabs-stack`.
+- **The browser tab was named after a group while showing the board.**
+  `document.title` was set from the open group on every render and never
+  revisited, so the tab strip read *"Reading list · Tabbit"* over a board of
+  five groups. The title is now decided where the heading already is — with the
+  board, it reads *"Board · Tabbit"*.
+- **Follow navigation dropped updates on fast-moving sites.** One page change
+  fires `tabs.onUpdated` up to three times — URL, then title, then `complete` —
+  and each ran the same handler: read the group, edit it, write the whole thing
+  back. Two runs overlapping meant the second had read before the first wrote,
+  so it stored a copy without the new URL. The group stayed on the page you came
+  from while its title updated to the page you were on. Worst on SPAs like
+  Udemy, where the URL and title land in the same tick, and intermittent enough
+  to look like the feature simply not working.
+  - New `updateGroup(id, mutate)` in `lib/storage.js` does the read, the edit,
+    and the write inside one lock. Locking `upsertGroup` alone does *not* fix
+    this — both callers still read before either writes — which is the bug
+    `test/concurrent-writes.test.mjs` keeps pinned.
+  - The lock is `navigator.locks`, not a module-level promise chain, because the
+    racing writers are in different contexts: the service worker, the popup, and
+    the detail page. Extension contexts share an origin, so one named lock covers
+    all three. Node has no Web Locks, so there is a single-context fallback for
+    the tests.
+  - `saveScrollPosition` moved to the same API; scroll reports arrive while the
+    follow handler may be mid-write on the same group.
+
+### Changed
+- **Fonts are self-hosted; Tabbit now makes no network requests at all.** The
+  stylesheet used to pull Geist from Google Fonts, so every popup open announced
+  itself to a third party and the type fell back when offline. Both faces now
+  live in `assets/fonts/`. They are variable fonts, so one file per subset covers
+  every weight — 92 KB on disk, ~52 KB loaded for English, since `unicode-range`
+  keeps the latin-ext files unfetched until a glyph needs them.
+
+### Added
+- **MIT `LICENSE`.** "Use it however you like" in a README has no legal effect —
+  with no licence file, default copyright reserves all rights and nobody can
+  legally fork it.
+- **A `.gitignore`**, covering local agent state and `*.tmp.html` scratch files.
+- **A "What Tabbit can access" section in the README**, explaining every
+  permission and, in particular, why `<all_urls>` makes Chrome say *"Read and
+  change all your data on all websites"* when it is used for one
+  `captureVisibleTab` call.
+
+## [0.5.0] — The board, follow navigation, and recurring groups
+
+### Added
+- **The Board — your groups as columns, on their own page.** A permanent
+  **Board** entry sits above "Groups" in the sidebar: the board holds an
+  arrangement you built, so it is a place in the rail rather than a display
+  option in a toolbar. Columns are 300 px, as tall as their contents up to the
+  window, each scrolling its own tabs, and the board scrolls **sideways** — so
+  adding a group costs width you can scroll to instead of pushing every other
+  column down a row.
+  - **Drag a group in from the rail, and drag its column back onto the rail to
+    take it off** — the same gesture in both directions. The ✕ on a column stays
+    for keyboard reach, and **Add group** covers the case where the rail is
+    scrolled away. Groups already up are **marked in the rail** and can't be
+    dragged in twice.
+  - **Rearrange columns by dragging their headers.** Dropping on a column's left
+    or right half places it there; dropping on empty board space appends.
+  - **Reorder tabs inside a column** by a grip that appears on row hover, or
+    ↑/↓ once it has focus. It writes the group's real tab order, so the list
+    view and the popup see the same sequence. Tabs stay in their own group —
+    the board arranges groups, it doesn't move tabs between them.
+  - **Ticking a tab sinks it to the bottom of its column** and remembers where
+    it came from, so unticking puts it back in the slot you had it in.
+  - **Columns fold to a spine** (chevron in the header), keeping a group's place
+    in the order without spending width, and each header can **add tabs**
+    straight into its group.
+  - **Done tabs fold into a block at the foot of a column**, collapsed by
+    default and remembered per column. The block only exists when the group
+    actually has something finished — an empty "0 done" row would be a
+    permanent reminder of nothing.
+  - **The board carries nothing that describes a single group.** The group's
+    settings panel (deadline, reminders, tags) and the pinned tab-detail panel
+    now step aside on the board along with the status bars and per-group
+    actions — the panel was holding 400 px open for a "select a tab" the board
+    can never satisfy. Both come back when you open a group.
+- **Adding tabs is a picker, not a URL field.** The "+" — in the toolbar and in
+  every board column header — now opens a dialog listing **the tabs you have
+  open right now**, across every window, to tick and add in one go, with a
+  paste-a-link row above it. The old inline quick-add assumed the link was
+  already in your clipboard; most of the time the page is simply already open.
+  - Pages that can't be reopened from a saved link (`chrome://`, extension
+    pages, this page) are left out rather than offered and broken.
+  - Tabs the group already holds are **shown but marked and un-tickable**, so
+    the same page can't be added twice by accident.
+  - **Select all** ticks only what's addable. The chosen tabs are **left open**
+    in the browser — this is "keep this too", not "put this away"; closing them
+    is what Save this window is for.
+  - Pasting keeps the dialog open so several links can go in one after another,
+    and a pasted link that matches an open tab immediately marks that row.
+  - The arrangement persists as `boardGroupIds` + `boardCollapsedIds` — an
+    **ordered list, not coordinates**. Order survives a window resize; positions
+    don't. Ids of deleted groups are pruned on render.
+  - The board isn't about one group, so the group's identity, status bars,
+    settings panel and per-group actions step aside while it's showing; the
+    title reads "Board" with a column count and nothing in the rail claims to be
+    the current group. Picking a group in the rail returns to it in List.
+  - Repainting the board **keeps every column's scroll position** and the
+    board's own — ticking something halfway down a long column no longer snaps
+    it back to the top.
+  - Below 720 px the rail is hidden, so the board gets an **icon in the header**
+    that switches to it and back.
+- **Fixed: the single-group tab list was laid out underneath the board.**
+  `.tabs-stack` sets its own `display`, which overrode the `hidden` attribute,
+  so the board was squeezed into whatever height the invisible list left it.
+- **Group sidebar on the detail page** — a 224 px rail listing every group
+  (pinned first, archived tucked underneath) with the open one highlighted and
+  its done count beside it. Clicking switches groups **in place**: no second
+  browser tab, no trip back to the popup. The URL is rewritten with
+  `history.replaceState`, so refreshing or bookmarking still lands correctly.
+  Collapsible from the header and remembered; hidden below 720 px.
+- **Ctrl/Cmd+K searches every group** — a command palette over the detail page
+  matching tab titles, hosts, URLs and notes across all groups, plus group names.
+  Results are ranked by where the match landed (title prefix beats title beats
+  host beats URL beats note) so the obvious hit is under the cursor. ↑/↓ to move,
+  ↵ to open a tab or jump to a group, Esc to close; opening with an empty query
+  lists the groups, so it doubles as a switcher. Also reachable from the search
+  icon in the header.
+- **Deleting a group now lands on another one** instead of closing the page —
+  there's somewhere to go now that the sidebar exists.
+- **New group** and **Save this window** in the sidebar, above the group list.
+  Both were popup-only, so the detail page previously had no way to create
+  anything at all. New group makes an empty group, switches to it and opens the
+  rename input; Save this window snapshots every ordinary tab in the window and
+  closes them — the detail page itself survives, since the http(s) filter skips
+  extension pages. Both pick a colour no existing group is using.
+- A **search field** at the top of the sidebar opens the palette, with the
+  shortcut spelled for the platform (⌘K / Ctrl K). Together with the two actions
+  it also gives the rail a top block, so a short group list no longer sits
+  crammed against the top of a full-height panel. (The duplicate search icon in
+  the detail-page header was dropped — the rail and Ctrl/Cmd+K are enough.)
+- **Archived groups fold away in the sidebar** behind a count and chevron,
+  collapsed by default and remembered. It opens itself when the group you're
+  looking at is archived, so the page always appears in its own list.
+- The sidebar is **254 px** (was 224), giving long group names more room.
+- **Continue was removed from the popup.** It stays on the detail page, where
+  working through a group actually happens; in the popup it was a fifth icon
+  competing with pin, archive, open-all and expand.
+- **The detail panel can be pinned open** as a real column instead of overlaying
+  the list — the same drawer, holding still. Pinned it loses its scrim and close
+  button, keeps a "select a tab" empty state, and stops stealing focus on every
+  card click. Remembered. Below 900 px the preference is kept but ignored, since
+  a 400 px column would squeeze the list to one cramped column; the pin button
+  says so.
+- **Done starts collapsed** and both section headers now render even at zero,
+  because they are drop targets: **drag a tab card onto "In progress" or "Done"
+  to change its state**. Every card is a drag source now (done ones included);
+  only in-progress cards in manual order accept a drop for reordering. This is
+  the one gesture worth taking from kanban — without giving Done a permanent
+  half of the page.
+- **Continue** — opens the next tab you haven't finished instead of all of them,
+  from the detail-page header and from every group in the popup. For a group you
+  work through in order this is the action you actually want; Open all is
+  demoted to secondary. Disabled with an explanation when everything is ticked.
+- **Recurring groups** — a group can repeat **daily / weekly / monthly**, which
+  unticks every tab when the period elapses, rolls the deadline forward past
+  now, and reschedules its reminders. Recurring groups **never auto-archive** —
+  fully done means this cycle is done, not that the group is finished. Set from
+  the detail page's settings panel; new `repeat` / `lastResetAt` fields. Monthly
+  clamps to the last day of short months, so a group anchored on the 31st
+  doesn't creep forward through the year.
+- **Scroll position is remembered** for groups that follow navigation — reopening
+  a tab puts you back where you stopped reading, not at the top. A debounced
+  reporter is injected into followed tabs (`scripting` permission) and reports on
+  scroll and on `pagehide`; the position is restored once per open, only when the
+  page is still the one that was saved, and reset to the top whenever following
+  moves the tab to a new page. New `SavedTab.scrollY`.
+- `test/recurrence.test.mjs` — 22 assertions covering the recurrence maths,
+  next-undone lookup, and the recurring/auto-archive interaction. Run with
+  `node test/recurrence.test.mjs`.
+- **Follow navigation** — an opt-in, per-group toggle (modal Edit panel and the
+  popup create form). With it on, reopening a tab and browsing on rewrites that
+  saved tab's link, so a group remembers the chapter/page you reached instead of
+  the one you started from. Same-host http(s) navigations only. New
+  `TabGroup.followNavigation` and `SavedTab.originalUrl` / `originalTitle` /
+  `syncedAt` fields (back-filled by `normalizeGroup`).
+  - Every change is reversible: the detail pane shows "Followed … · originally
+    <url>" with a **Revert** button, itself undoable via toast. Tab cards read
+    "Followed 5m ago" in place of "Opened".
+  - New `lib/tracking.js` — the browser-tab → saved-tab map, held in
+    `chrome.storage.session` so it survives worker restarts but dies with the
+    browser, like the tab ids it keys on.
+  - New `TRACK_TABS` message: the UI opens tabs itself (as it always has) and
+    *reports* them to the worker, and only for a group that follows. Opening a
+    tab therefore never depends on the worker being awake or up to date — a
+    dropped message costs that group its following until the next open, nothing
+    more.
+  - Followed pages are pinned in the preview cache as they're captured; the page
+    left behind is unpinned so it ages out normally.
 - **Options page** (`options/` — html + css + js), opened from a gear in the
   popup header and wired into the manifest (`options_ui`). Holds: a **capture
   previews** toggle, **preview cache** size + **Clear now**, the modal **tab-list
@@ -24,10 +250,115 @@ uses [Semantic Versioning](https://semver.org/).
 - **Switcher actions** — **Add current tab** to the selected group, a trailing
   **+** chip to create a group, and **pin / archive** in the panel header.
 - **Add-by-URL fetches the page title** instead of storing the raw link.
-- New settings: `previewStyle`, `capturePreviews`, `modalTabStyle`,
-  `modalTwoColumn`.
+- New settings: `popupLayout`, `previewStyle`, `capturePreviews`,
+  `modalTabStyle`. (`modalTwoColumn` was added and retired in the same unreleased
+  cycle — the detail page's column count now comes from the window width.)
+- **A browser test harness.** `test/harness.html` mounts a **shipped** surface —
+  it fetches `popup/popup.html` or `modal/modal.html` and imports the real
+  `popup.js` / `modal.js` — against a fake `chrome.*` (`test/mock-chrome.js`),
+  so nothing about the page under test is a copy that can drift. Storage is
+  in-memory; calls that would create tabs, close them, or message the worker are
+  recorded instead of performed, and the assertions read that log. Serve the
+  folder and open `harness.html?surface=popup&run=1`; the title becomes
+  `PASS n` / `FAIL n`. See PLAN → Testing. This is what caught both CSS bugs
+  below — each is valid CSS and valid JS, and wrong only once they meet.
 
 ### Changed
+- **Both popup layouts can now do the same things to a group.** List view had
+  *open all* and the switcher did not; the switcher had *add current tab* and
+  list view did not — so the layout that shows every group at once, and makes
+  picking a target easiest, was the one that could not add a tab to one. Reaching
+  the detail page was worse: a labelled **Expand view** button in the switcher,
+  and in list view an unmarked click target on the group's name that nothing
+  advertised. All five actions now come from one builder in a fixed order, so
+  neither layout can quietly drift from the other, and the harness asserts the
+  two rows match.
+  - **The list card's actions are hover furniture**, revealed on hover or
+    focus-within — five icons per card times every group is a wall of buttons
+    nobody reads, which is the same call the board's columns already made. They
+    hold their width while hidden so revealing them shifts nothing, and
+    `pointer-events` goes with the opacity so a resting card carries no invisible
+    click targets. The caret stays outside the tray: it is the collapse control,
+    part of the resting state.
+  - **The switcher keeps its actions on show** — one group, no repetition to
+    quieten — and keeps the labelled Expand button it can afford. Same icon, same
+    tooltip, same last position as the list card's icon-only one.
+  - *Not unified:* the collapse caret stays list-only. The switcher's chip row is
+    already the collapse mechanism — every group but one is folded to a chip — so
+    a caret there would fold the only thing on screen.
+- **Checkboxes read as a well that floods, rather than a square that flips.**
+  Unticked is a recess — a background gradient, not an inset shadow, because
+  `box-shadow` on `.check` belongs to the focus ring and to the tab card's accent
+  halo. Ticking grows the accent out of the centre and lands the tick just behind
+  it. The tick moved off `:checked::after` to a permanently present `::after`
+  scaled to zero: a pseudo-element created by `:checked` has no start state, so it
+  popped in fully formed. Honours `prefers-reduced-motion`.
+- **The popup's create form uses the same controls as the detail page.** Reminder
+  count is the themed stepper (±, clamped 0–10, buttons disabling at the bounds)
+  instead of a native `<input type="number">`, whose spin buttons render
+  light-on-dark. The mode picker stacks vertically with the same dot markers, so
+  "Procrastinator" has room instead of being squeezed into a third of a row. The
+  field also stopped being a `<label>` — it now holds buttons, and a label would
+  forward their clicks to itself.
+- **The detail page is now the tab list.** The permanent 260 px Edit column and
+  360 px detail column are gone — together they had held ~48 % of the window for
+  settings you set once and one tab's metadata. Now:
+  - The **group name is click-to-rename** in the header and the **colour dot is a
+    popover** that applies immediately, so neither needs a form field.
+  - Deadline / reminders / mode / tags / follow collapse into a **one-line
+    summary** ("Due 8 Aug · 3 reminders · Consistency · #manga") that **expands
+    into a full-width settings panel** carrying the form, the reminder calendar,
+    and the stats. Calendar and stats still render lazily.
+  - The selected tab's detail is a **drawer** over the list (Escape, the scrim, or
+    its close button dismiss it) instead of a permanently-reserved column. Hover
+    preview is gone with it — opening a tab's detail is now an explicit click.
+  - Tab cards flow into an **auto-filling grid** across the full width (3 columns
+    at 1280 px, where the old middle column fit one), which **retires the
+    `modalTwoColumn` setting** — column count follows the window.
+  - The **sticky dock is gone**: progress and time-left moved beside the group
+    name, **Open all** is a header button, and **Delete group** moved into a `⋯`
+    menu with pin and mark-all — it no longer sits under the cursor all day.
+- **Both popup layouts render at one width.** List and switcher are both still
+  there, but the popup **no longer resizes itself 380 ↔ 560 px** when you toggle —
+  the window used to jump under the cursor. List is now the default.
+- **List view shows tabs, not thumbnails.** Every group card lists *all* of its
+  tabs as dense rows (two columns at 560 px, ~16 visible without scrolling), so a
+  tab can be found and opened without opening the detail page. The old
+  five-thumbnail preview strip is gone — when you already know the pages, a strip
+  of tiny screenshots is the least useful thing the space could hold. Cards
+  **collapse individually** (remembered) for groups with a lot of tabs.
+- **One View control replaces the layout toggle and the density cycle button.**
+  A single header button reads the current state ("List · Minimal") and opens a
+  popover with both axes — **Layout** (List / Switcher) and **Density**
+  (Thumbnails / Compact / Minimal) — each option labelled, described, and ticked
+  when live. Nothing cycles, so no click is a guess about what comes next.
+- **Minimal density is back in the popup** — favicon + title on one line, host
+  and last-active in the row's tooltip. Rows are **20 px against compact's 41 px**;
+  a 12-tab group renders 184 px instead of 308 px. It had been dropped when popup
+  density briefly became automatic; deriving density from the tab count was the
+  wrong call, since it can't know whether you already recognise the pages.
+  Density now applies to both layouts and persists (`previewStyle`), and the
+  layout choice moved from `localStorage` into settings (`popupLayout`).
+- The cache readout left the popup header; it already lives in Options.
+- The tag filter and the collapsible **Archived** section are now shared by both
+  layouts (cards in list, chips in switcher), and archived groups are selectable
+  with **Restore** in place of Archive.
+- **Readability pass — text contrast now meets WCAG AA everywhere.** Two tokens
+  were set too dark and were applied ~90 times, so whole panels were unreadable:
+  `--text-tertiary` `#6B6B75` → `#8A8A94` (3.2–3.7:1 → 4.9–5.7:1) and
+  `--text-faint` `#4A4A52` → `#6E6E78` (1.6–2.2:1 → 3.3–3.9:1). New
+  `--accent-text` `#8B8DF7` for accent-colored *text* (3.7:1 → 5.7:1); `--accent`
+  stays the fill color. Worst cases fixed: the reminder calendar's weekday
+  headers (2.06:1 at 9px — now 5.29:1 at 10.5px), the drag handle (1.89:1),
+  "No deadline" on group cards, empty states, the detail-pane URL, and tab-card
+  metadata on a *selected* card, which the accent tint had pushed to 2.54:1 —
+  the focused row was the hardest one to read.
+- `--text-faint` is now decoration-only by policy (separators, placeholders,
+  disabled marks); everything that was words moved to `--text-tertiary`.
+- **`.switch` moved into `tokens.css`** — it had been copy-pasted into the
+  popup, modal, and options stylesheets. Surfaces now override only its size.
+- **Color swatches are `<button>`s** with `aria-pressed` and a focus ring, in
+  both the popup and the modal; they were unfocusable `<div>`s.
 - **Switcher is the default popup view** (a saved "list" choice is respected).
 - **Group controls** (pin / mark-all / sort) moved from the modal's Edit panel
   into the **middle-column toolbar beside the search box**.
@@ -40,6 +371,60 @@ uses [Semantic Versioning](https://semver.org/).
   more legible section counts, and single-row tab-card metadata.
 
 ### Fixed
+- **The board kept showing another group's progress and deadline.** The status
+  bars are hidden in JS when the board opens, but `.head-status` carries
+  `display: flex`, which outranks the `[hidden]` attribute — so the bars stayed
+  up, describing whichever group was last open while the board claimed not to be
+  about any one group. The tab filter leaked the same way. Both now have the
+  `[hidden] { display: none }` guard the duplicate banner already had.
+- **Every checkbox was the same size.** The per-surface rules — the tab card's
+  26 px "primary action" box, the board's 15 px, the add-links dialog's 16 px —
+  are written as `.tab-card .check`, which loses on specificity to the base
+  `input[type="checkbox"].check` in `tokens.css`. None of them had ever applied;
+  the whole app was rendering the base 16 px box. The selectors are now
+  qualified so they win, and the compact-density rule with them.
+
+- **A new user could not create their first group.** `openCreateView()` had two
+  callers: **Save window**, and the trailing **+** chip — and the + chip is built
+  only by the switcher. Since the popup opens in **List** by default, first run
+  offered exactly one way in, and that one snapshots and *closes* every tab in
+  the window. Switching to the switcher didn't help: its "nothing to show" guard
+  returns before the + chip is appended, so the one general-purpose create
+  control was suppressed precisely in the empty state that needed it. There is
+  no context menu and no keyboard command, and the detail page's own "New group"
+  needs an existing group to open — so the extension was unusable from a cold
+  start.
+  - **The empty state now carries the action** instead of describing one: a
+    primary **New group** button, with copy that states the consequence (the
+    tabs you pick close once saved) and points at Save window as the bulk
+    alternative. It renders in both layouts, so neither can strand a new user.
+  - The old copy read "use + to pick tabs for a new group" — naming a control
+    that was on screen in neither layout. Rewritten.
+- **The popup's tab picker offered pages it could never restore.** It filtered
+  only `chrome-extension://`, so `chrome://` pages were selectable — and saving
+  one closed the tab to store a link that cannot be reopened. Now `https?:` only,
+  matching the detail page's add-tab picker. When that leaves nothing to pick
+  (a fresh profile sitting on the new-tab page), the picker says so rather than
+  showing an empty box and bouncing the user off "Select at least one tab."
+- **The View popover was cut off in the popup.** `.app` is the popup's only
+  scroll container, which also makes it the clipping box for the absolutely
+  positioned menu inside it — and an absolute element adds nothing to the
+  document, so the popup window never grew to reveal the rest. With one saved
+  group `.app` measured 140 px against the popover's 299 px, leaving **208 px of
+  the menu clipped**: Density was unreachable. Opening a popover now reserves a
+  measured `min-height` on `.app`, which grows the document and lets the window
+  resize to fit; closing it releases the reservation, so the popup still sizes
+  to its list. The reservation deliberately ignores scroll position — the header
+  is sticky, so the menu sits a fixed distance below `.app`'s top however far
+  the list is scrolled, and folding scroll in would push a long list's popup
+  past its 580 px ceiling (`min-height` wins over `max-height`).
+- `.group-progress` referenced `--text-dim`, a token that has never existed
+  (harmless only because `.group-meta span` beat it on specificity). Removed.
+- Dead popup rules left over from the 0.3.0 inline-expand removal:
+  `.detail-actions`, `.btn-openall`, `.btn-delete`.
+- `.icon-btn.active` → `.icon-btn.is-active`, matching every other state class.
+- The popup's `.field-row .field` never reset its bottom margin the way the
+  modal's does, adding 16px under the Reminders/Mode row.
 - "Save changes" could stick on "Saved" after rapid clicks (the flash now
   records the true label once and restores reliably).
 - Compact rows' borders vanished on hover (`--border` equals `--bg-card`); now
@@ -102,6 +487,12 @@ uses [Semantic Versioning](https://semver.org/).
 - Empty duplicate-banner / add-row no longer show as stray bars (`[hidden]` now
   beats their `display:flex`).
 - `safeHref` blocks `javascript:` URLs in the detail-pane link.
+
+### Removed (unreleased)
+- The popup's five-thumbnail **preview strip** (list-view cards now show the tab
+  rows themselves) and its **cache readout**.
+- The detail page's **left tab bar** (Edit / Info), **two-column toggle**,
+  **sticky dock**, and **hover-to-preview**.
 
 ### Removed
 - Stale `docs/README.md` duplicate (root `README.md` is canonical).

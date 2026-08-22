@@ -3,34 +3,37 @@
  * reads ?groupId=... from the URL, and persists every change directly through
  * chrome.storage.local + IndexedDB.
  *
- * Layout: a 3-column kanban — Edit (left) | Tabs (middle) | Detail of the
- * selected tab (right) — with a sticky bottom dock showing progress + group
- * actions. Selecting a tab card surfaces its preview, URL, timestamps, cache
- * size, and an auto-resizing note in the right pane.
+ * Layout: the tab list is the page. The header carries identity (click-to-rename,
+ * colour popover), status (progress + time left), and the one primary action;
+ * group settings live behind a summary line that expands; the selected tab's
+ * detail slides in as a drawer. Everything that isn't the tab list is either
+ * one line tall or not on screen.
  *
  * @module modal/modal
  */
 
-import { GROUP_COLORS, GROUP_COLOR_HEX, MODES, DEFAULT_SETTINGS, PREVIEW_STYLES } from "../config/constants.js";
-import { getGroup, upsertGroup, deleteGroup, getSettings, updateSettings } from "../lib/storage.js";
-import { createSavedTab } from "../lib/models.js";
+import { GROUP_COLORS, GROUP_COLOR_HEX, MODES, REPEATS, DEFAULT_SETTINGS, PREVIEW_STYLES, BOARD_ROW_STYLES, BOARD_NARROW_PX } from "../config/constants.js";
+import {
+  getGroup, getGroups, upsertGroup, updateGroup, deleteGroup, getSettings, updateSettings, nextUndoneTab,
+} from "../lib/storage.js";
+import { createSavedTab, createTabGroup } from "../lib/models.js";
 import {
   getPreview, previewKeyForUrl,
-  unpinPreviews, formatBytes,
+  pinPreviews, unpinPreviews, formatBytes,
 } from "../lib/previews.js";
+import { openTrackedTabs } from "../lib/tracking.js";
 import { computeReminderTimes } from "../lib/reminders.js";
 import { formatDate, relativeTime, hostOf, escapeHtml, safeHref } from "../lib/format.js";
 
 const params = new URLSearchParams(location.search);
-const GROUP_ID = params.get("groupId");
+/** The open group. Mutable: the sidebar switches groups in place. */
+let GROUP_ID = params.get("groupId");
 
 /** Transient edit-form state. */
 const edit = { color: GROUP_COLORS[0].key, mode: MODES.consistency.key, tags: [] };
 
-/** Id of the tab locked in via click in the middle column. */
+/** Id of the tab whose detail drawer is open, or null when it's closed. */
 let selectedTabId = null;
-/** Id of the tab being hovered in the middle column (transient preview). */
-let hoveredTabId = null;
 /** Active sort mode for the middle-column tab list. */
 let sortMode = "manual";
 /** Current text filter for the middle-column tab list (lowercased). */
@@ -43,6 +46,10 @@ let focusGripTabId = null;
 let tickGroup = null;
 /** User settings, loaded once on open (compact layout, etc.). */
 let settings = { ...DEFAULT_SETTINGS };
+/** Whether the sidebar's archived block is expanded. Cosmetic, so localStorage. */
+let sidebarArchivedOpen = localStorage.getItem("tabbit-side-archived") === "1";
+/** Whether the detail panel is pinned open as a column instead of overlaying. */
+let drawerPinned = localStorage.getItem("tabbit-drawer-pinned") === "1";
 
 /**
  * Entry point: render once, then wire static controls.
@@ -53,8 +60,12 @@ async function init() {
     document.body.textContent = "Missing group id.";
     return;
   }
-  document.title = "Tabbit · Group";
+  // A neutral placeholder until the first render decides between board and
+  // group — the page may well open straight onto the board.
+  document.title = "Tabbit";
   settings = await getSettings();
+  toggleSidebar(localStorage.getItem("tabbit-sidebar") !== "0");
+  setDrawerPinned(drawerPinned);
   wireStaticControls();
   await render({ seedEdits: true });
   // Live-update the "time left" countdown once a second.
@@ -87,6 +98,7 @@ function wireStaticControls() {
   document.getElementById("close-btn").addEventListener("click", () => window.close());
   document.getElementById("m-save-edits").addEventListener("click", saveEdits);
   document.getElementById("m-open-all").addEventListener("click", openAll);
+  document.getElementById("m-continue").addEventListener("click", continueReading);
   document.getElementById("m-delete").addEventListener("click", onDeleteClick);
   document.getElementById("m-pin-toggle").addEventListener("click", togglePin);
   document.getElementById("m-mark-all").addEventListener("click", markAllDone);
@@ -94,18 +106,124 @@ function wireStaticControls() {
     sortMode = e.target.value;
     render();
   });
-  document.getElementById("m-add-btn").addEventListener("click", addTab);
-  document.getElementById("m-add-url").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") addTab();
-    if (e.key === "Escape") toggleAddRow(false);
-  });
-  document.getElementById("m-add-toggle").addEventListener("click", () => toggleAddRow());
+  document.getElementById("m-add-toggle").addEventListener("click", () => openAddLinks(GROUP_ID));
+  wireAddLinks();
   document.getElementById("m-count-dec").addEventListener("click", () => stepCount(-1));
   document.getElementById("m-count-inc").addEventListener("click", () => stepCount(1));
-  document.getElementById("m-style-toggle").addEventListener("click", cycleTabStyle);
-  document.getElementById("m-twocol-toggle").addEventListener("click", toggleTwoColumn);
+  // One button, two densities: whichever layout is showing is the one it means.
+  document.getElementById("m-style-toggle")
+    .addEventListener("click", () => (isBoard() ? cycleBoardRowStyle() : cycleTabStyle()));
+  document.getElementById("m-board-fold").addEventListener("click", toggleFoldAll);
 
-  wireLeftTabs();
+  wireRename();
+  wirePopovers();
+  wirePalette();
+  document.getElementById("m-summary").addEventListener("click", toggleSettings);
+  document.getElementById("m-drawer-close").addEventListener("click", closeDrawer);
+  document.getElementById("m-drawer-pin").addEventListener("click", () => setDrawerPinned());
+  // Re-evaluate on resize: the pin fits or it doesn't, and that can change.
+  window.addEventListener("resize", applyDrawerMode);
+  document.getElementById("m-scrim").addEventListener("click", closeDrawer);
+  document.getElementById("m-side-toggle").addEventListener("click", () => toggleSidebar());
+  document.getElementById("m-side-search").addEventListener("click", openPalette);
+
+  document.getElementById("m-side-board").addEventListener("click", () => setDetailView("board"));
+  document.getElementById("m-board-toggle")
+    .addEventListener("click", () => setDetailView(isBoard() ? "list" : "board"));
+  document.getElementById("m-board-add").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = document.getElementById("m-board-add-pop");
+    if (pop.hidden) openBoardAdd();
+    else { pop.hidden = true; document.getElementById("m-board-add").setAttribute("aria-expanded", "false"); }
+  });
+  document.getElementById("m-board-add-pop").addEventListener("click", (e) => e.stopPropagation());
+  document.addEventListener("click", () => {
+    const pop = document.getElementById("m-board-add-pop");
+    if (!pop.hidden) {
+      pop.hidden = true;
+      document.getElementById("m-board-add").setAttribute("aria-expanded", "false");
+    }
+  });
+
+  // Dropping on empty board space appends, which is the only way to seed a
+  // board that has no panels to aim at yet.
+  const board = document.getElementById("m-board");
+  board.addEventListener("dragover", (e) => {
+    if (!dragSidebarGroupId || settings.boardGroupIds.includes(dragSidebarGroupId)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    board.classList.add("is-drop-target");
+  });
+  board.addEventListener("dragleave", () => board.classList.remove("is-drop-target"));
+  board.addEventListener("drop", (e) => {
+    e.preventDefault();
+    board.classList.remove("is-drop-target");
+    if (dragSidebarGroupId) addToBoard(dragSidebarGroupId);
+  });
+
+  // The spine peek is positioned against a spine, which scrolling and resizing
+  // both move out from under it.
+  board.addEventListener("scroll", hidePeek, { passive: true });
+  window.addEventListener("resize", hidePeek);
+  // Crossing the narrow breakpoint changes what "folded" means, so the board is
+  // rebuilt rather than restyled — a spine has no body to hide.
+  narrowBoard.addEventListener("change", () => { if (isBoard()) renderBoard(); });
+
+  // …and the same gesture in reverse: drag a column back to the rail to take it
+  // off the board. The group itself is untouched — it goes back to being one of
+  // the many, which is exactly what the rail is.
+  const sidebar = document.getElementById("m-sidebar");
+  sidebar.addEventListener("dragover", (e) => {
+    if (!dragPanelId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    sidebar.classList.add("is-drop-target");
+  });
+  sidebar.addEventListener("dragleave", (e) => {
+    // Only when the pointer actually left the rail, not on the way between the
+    // rows inside it.
+    if (!sidebar.contains(e.relatedTarget)) sidebar.classList.remove("is-drop-target");
+  });
+  sidebar.addEventListener("drop", (e) => {
+    e.preventDefault();
+    sidebar.classList.remove("is-drop-target");
+    if (dragPanelId) removeFromBoard(dragPanelId);
+  });
+
+  // A board row is only draggable while its grip is held; letting go anywhere
+  // hands the row back to click-to-open.
+  document.addEventListener("mouseup", () => {
+    document.querySelectorAll(".board-row[draggable='true']")
+      .forEach((r) => { r.draggable = false; });
+  });
+  document.getElementById("m-new-group").addEventListener("click", createEmptyGroup);
+  document.getElementById("m-save-window").addEventListener("click", saveThisWindow);
+
+  // Show the shortcut the way this platform writes it.
+  if (/mac/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? "")) {
+    document.getElementById("m-side-search-kbd").textContent = "⌘K";
+  }
+
+  document.addEventListener("keydown", (e) => {
+    // Ctrl/Cmd+K opens the palette from anywhere, including out of a text field.
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (document.getElementById("m-palette").hidden) openPalette();
+      else closePalette();
+      return;
+    }
+    if (e.key !== "Escape") return;
+    // Escape backs out of whatever is open, innermost first.
+    if (isAddLinksOpen()) closeAddLinks();
+    else if (!document.getElementById("m-palette").hidden) closePalette();
+    // Pinned, Escape clears the selection but leaves the panel — it's furniture
+    // at that point, not something you dismissed into existence.
+    else if (selectedTabId || !document.getElementById("m-drawer").hidden) closeDrawer();
+    else if (closeAnyPopover()) { /* handled */ }
+    else if (document.getElementById("m-summary").getAttribute("aria-expanded") === "true") {
+      toggleSettings();
+    }
+  });
 
   const search = document.getElementById("m-search");
   search.addEventListener("input", () => {
@@ -131,27 +249,34 @@ const STYLE_LABELS = {
   minimal: "Tab list: minimal — click for thumbnails",
 };
 
+/** Tooltip for each board row density. */
+const BOARD_ROW_LABELS = {
+  comfortable: "Board rows: comfortable — click for compact",
+  compact: "Board rows: compact — click for minimal",
+  minimal: "Board rows: minimal — click for comfortable",
+};
+
 /**
- * Reflect the current tab-list density + two-column state on their buttons.
+ * Reflect the current density on its button. The same button serves both
+ * layouts, because it means the same thing in each — "how much room does one
+ * tab get" — and only one layout is ever on screen to answer for.
  * @returns {void}
  */
 function applyStyleButtons() {
   const styleBtn = document.getElementById("m-style-toggle");
-  styleBtn.classList.toggle("is-active", settings.modalTabStyle !== "thumb");
-  styleBtn.dataset.style = settings.modalTabStyle;
-  styleBtn.title = STYLE_LABELS[settings.modalTabStyle] ?? STYLE_LABELS.thumb;
-
-  const twoColBtn = document.getElementById("m-twocol-toggle");
-  const available = settings.modalTabStyle !== "thumb";
-  twoColBtn.disabled = !available;
-  twoColBtn.classList.toggle("is-active", available && settings.modalTwoColumn);
-  twoColBtn.title = available
-    ? "Two-column layout"
-    : "Two-column layout (needs compact or minimal)";
+  const board = isBoard();
+  const style = board ? settings.boardRowStyle : settings.modalTabStyle;
+  const labels = board ? BOARD_ROW_LABELS : STYLE_LABELS;
+  const roomiest = board ? "comfortable" : "thumb";
+  styleBtn.classList.toggle("is-active", style !== roomiest);
+  styleBtn.dataset.style = style;
+  styleBtn.title = labels[style] ?? labels[roomiest];
 }
 
 /**
  * Advance the tab-list density (thumb → compact → minimal), persist, repaint.
+ * How many columns the cards flow into is not a setting — the grid auto-fills
+ * from the window width.
  * @returns {Promise<void>}
  */
 async function cycleTabStyle() {
@@ -163,65 +288,1748 @@ async function cycleTabStyle() {
 }
 
 /**
- * Toggle the two-column layout (only meaningful for compact/minimal styles).
+ * Advance the board row density (comfortable → compact → minimal) and persist.
+ * Only the board repaints: the list view has its own density and is not on
+ * screen to care.
  * @returns {Promise<void>}
  */
-async function toggleTwoColumn() {
-  if (settings.modalTabStyle === "thumb") return;
-  settings = await updateSettings({ modalTwoColumn: !settings.modalTwoColumn });
+async function cycleBoardRowStyle() {
+  const i = BOARD_ROW_STYLES.indexOf(settings.boardRowStyle);
+  const next = BOARD_ROW_STYLES[(i + 1) % BOARD_ROW_STYLES.length];
+  settings = await updateSettings({ boardRowStyle: next });
   applyStyleButtons();
+  await renderBoard();
+}
+
+// ============================================================
+// Add tabs — paste a link, or pick from what's already open
+// ============================================================
+
+/** Group the add-tabs dialog is filling, or null while it is closed. */
+let addLinksGroupId = null;
+/** Browser tab ids ticked in the dialog. */
+const addLinksPicked = new Set();
+/** The open browser tabs the dialog is listing, read when it opened. */
+let addLinksTabs = [];
+
+/**
+ * Open the add-tabs dialog for a group. Reads the browser's open tabs once, on
+ * open: the list is a snapshot you are choosing from, and having rows appear or
+ * vanish under the cursor while you tick them would be worse than slightly
+ * stale.
+ * @param {string} groupId The group to add to.
+ * @returns {Promise<void>}
+ */
+async function openAddLinks(groupId) {
+  const group = await getGroup(groupId);
+  if (!group) return;
+  addLinksGroupId = groupId;
+  addLinksPicked.clear();
+
+  const open = await chrome.tabs.query({});
+  // Only real web pages: chrome:// and extension pages (this one included)
+  // cannot be reopened from a saved link, so offering them would be a lie.
+  addLinksTabs = open.filter((t) => /^https?:/.test(t.url ?? ""));
+
+  document.getElementById("m-addlinks-title").textContent = `Add to ${group.name}`;
+  document.getElementById("m-addlinks-url").value = "";
+  document.getElementById("m-addlinks").hidden = false;
+  await renderAddLinksList();
+  document.getElementById("m-addlinks-url").focus();
+}
+
+/**
+ * Close the dialog and drop its transient state.
+ * @returns {void}
+ */
+function closeAddLinks() {
+  document.getElementById("m-addlinks").hidden = true;
+  addLinksGroupId = null;
+  addLinksPicked.clear();
+  addLinksTabs = [];
+}
+
+/** Whether the add-tabs dialog is showing. */
+function isAddLinksOpen() {
+  return !document.getElementById("m-addlinks").hidden;
+}
+
+/**
+ * Paint the list of open tabs, marking the ones this group already holds so the
+ * same page can't be added twice by accident.
+ * @returns {Promise<void>}
+ */
+async function renderAddLinksList() {
+  const host = document.getElementById("m-addlinks-list");
+  const group = await getGroup(addLinksGroupId);
+  if (!group) return;
+  const already = new Set(group.tabs.map((t) => normalizeUrl(t.url)));
+
+  host.innerHTML = "";
+  if (addLinksTabs.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "addlinks-empty";
+    empty.textContent = "No open web pages to add. Paste a link above instead.";
+    host.appendChild(empty);
+    syncAddLinksFoot(0);
+    return;
+  }
+
+  let addable = 0;
+  for (const t of addLinksTabs) {
+    const saved = already.has(normalizeUrl(t.url));
+    if (!saved) addable += 1;
+
+    const row = document.createElement("label");
+    row.className = "addlinks-row" + (saved ? " is-saved" : "");
+
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.className = "check";
+    check.disabled = saved;
+    check.checked = addLinksPicked.has(t.id);
+    check.addEventListener("change", () => {
+      if (check.checked) addLinksPicked.add(t.id);
+      else addLinksPicked.delete(t.id);
+      syncAddLinksFoot(addable);
+    });
+
+    const fav = tabCardFavicon(t.favIconUrl ? { favIconUrl: t.favIconUrl } : {});
+
+    const text = document.createElement("span");
+    text.className = "addlinks-text";
+    const title = document.createElement("span");
+    title.className = "addlinks-row-title";
+    title.textContent = t.title || hostOf(t.url);
+    const sub = document.createElement("span");
+    sub.className = "addlinks-row-sub";
+    sub.textContent = saved ? `${hostOf(t.url)} · already in this group` : hostOf(t.url);
+    text.append(title, sub);
+
+    row.append(check, fav, text);
+    row.title = `${t.title}\n${t.url}`;
+    host.appendChild(row);
+  }
+  syncAddLinksFoot(addable);
+}
+
+/**
+ * Reflect the current selection on the dialog's footer and Select-all control.
+ * @param {number} addable How many listed tabs aren't already in the group.
+ * @returns {void}
+ */
+function syncAddLinksFoot(addable) {
+  const n = addLinksPicked.size;
+  document.getElementById("m-addlinks-count").textContent =
+    n ? `${n} selected` : "";
+  document.getElementById("m-addlinks-add").disabled = n === 0;
+  document.getElementById("m-addlinks-add").textContent =
+    n ? `Add ${n} tab${n === 1 ? "" : "s"}` : "Add selected";
+  const all = document.getElementById("m-addlinks-all");
+  all.hidden = addable === 0;
+  all.textContent = n >= addable ? "Clear selection" : "Select all";
+}
+
+/**
+ * Tick or untick every addable row at once.
+ * @returns {Promise<void>}
+ */
+async function toggleAddLinksAll() {
+  const group = await getGroup(addLinksGroupId);
+  if (!group) return;
+  const already = new Set(group.tabs.map((t) => normalizeUrl(t.url)));
+  const addable = addLinksTabs.filter((t) => !already.has(normalizeUrl(t.url)));
+  if (addLinksPicked.size >= addable.length) addLinksPicked.clear();
+  else addable.forEach((t) => addLinksPicked.add(t.id));
+  await renderAddLinksList();
+}
+
+/**
+ * Add the pasted link to the target group. The dialog stays open so several
+ * links can go in one after another, and the list repaints so the new one shows
+ * as already added if it was also open in the browser.
+ * @returns {Promise<void>}
+ */
+async function addPastedLink() {
+  const input = document.getElementById("m-addlinks-url");
+  const raw = input.value.trim();
+  if (!raw) return;
+  let parsed;
+  try { parsed = new URL(raw); } catch {
+    input.classList.add("is-invalid");
+    return;
+  }
+  input.classList.remove("is-invalid");
+
+  const group = await getGroup(addLinksGroupId);
+  if (!group) return;
+  // Seed with the hostname so the row reads sensibly at once; the real page
+  // title fills in when the fetch lands.
+  const tab = createSavedTab({ url: parsed.href, title: parsed.hostname, favIconUrl: "" });
+  tab.previewKey = previewKeyForUrl(parsed.href);
+  group.tabs.push(tab);
+  await upsertGroup(group);
+  input.value = "";
+  await renderAddLinksList();
+  await render();
+  showToast(`Added ${parsed.hostname}`);
+  input.focus();
+
+  const title = await fetchPageTitle(parsed.href);
+  if (!title) return;
+  const fresh = await getGroup(group.id);
+  const saved = fresh?.tabs.find((t) => t.id === tab.id);
+  if (!saved) return;
+  saved.title = title;
+  await upsertGroup(fresh);
   await render();
 }
 
 /**
- * Show, hide, or toggle the inline add-tab row in the middle column, syncing the
- * "+" button's active state. Focuses the URL field when opening.
+ * Add every ticked open tab to the group. The browser tabs are left open —
+ * this is "also keep this", not "put this away"; closing them is what Save this
+ * window is for.
+ * @returns {Promise<void>}
+ */
+async function addPickedTabs() {
+  const group = await getGroup(addLinksGroupId);
+  if (!group) return;
+  const already = new Set(group.tabs.map((t) => normalizeUrl(t.url)));
+  const picked = addLinksTabs.filter(
+    (t) => addLinksPicked.has(t.id) && !already.has(normalizeUrl(t.url))
+  );
+  if (picked.length === 0) { closeAddLinks(); return; }
+
+  const saved = picked.map((t) => {
+    const st = createSavedTab(t);
+    st.previewKey = previewKeyForUrl(t.url);
+    return st;
+  });
+  group.tabs.push(...saved);
+  await pinPreviews(saved.map((t) => t.previewKey));
+  await upsertGroup(group);
+
+  closeAddLinks();
+  await render();
+  showToast(`Added ${saved.length} tab${saved.length === 1 ? "" : "s"} to ${group.name}`);
+}
+
+/**
+ * Wire the dialog's static controls.
+ * @returns {void}
+ */
+function wireAddLinks() {
+  document.getElementById("m-addlinks-close").addEventListener("click", closeAddLinks);
+  document.getElementById("m-addlinks-cancel").addEventListener("click", closeAddLinks);
+  document.getElementById("m-addlinks-add").addEventListener("click", addPickedTabs);
+  document.getElementById("m-addlinks-all").addEventListener("click", toggleAddLinksAll);
+  document.getElementById("m-addlinks-paste-btn").addEventListener("click", addPastedLink);
+
+  const url = document.getElementById("m-addlinks-url");
+  url.addEventListener("keydown", (e) => { if (e.key === "Enter") addPastedLink(); });
+  url.addEventListener("input", () => url.classList.remove("is-invalid"));
+
+  // Clicking the backdrop dismisses; clicking the box must not.
+  document.getElementById("m-addlinks").addEventListener("click", (e) => {
+    if (e.target.id === "m-addlinks") closeAddLinks();
+  });
+}
+
+// ============================================================
+// Board — several groups side by side
+// ============================================================
+
+/** Id of the group panel being dragged within the board, if any. */
+let dragPanelId = null;
+/** Id of the group being dragged in from the sidebar, if any. */
+let dragSidebarGroupId = null;
+/** The tab being dragged from a board column: `{groupId, tabId}` or null. */
+let dragBoardTab = null;
+/** After a keyboard reorder on the board, this row's grip regains focus. */
+let focusBoardGrip = null;
+/** Matches while the window is too narrow to stand columns side by side. */
+const narrowBoard = window.matchMedia(`(max-width: ${BOARD_NARROW_PX}px)`);
+/**
+ * On a narrow window, the single column left open. Null folds everything. This
+ * is a fact about the window, not about the arrangement, so it stays out of
+ * `boardCollapsedIds` — widening the window must give back the board you had.
+ */
+let narrowOpenId = localStorage.getItem("tabbit-board-open") || null;
+/**
+ * Whether the narrow board has ever been told which column to keep open. It
+ * separates "nothing chosen yet", which should open something, from "the user
+ * folded every column", which should stay folded.
+ */
+let narrowChosen = localStorage.getItem("tabbit-board-open") !== null;
+/** Whether the board layout is showing. */
+function isBoard() {
+  return settings.detailView === "board";
+}
+
+/**
+ * Whether a group's board column is folded to a spine right now — either
+ * because it was folded, or because the window is only wide enough for one.
+ * @param {string} groupId The group id.
+ * @returns {boolean}
+ */
+function isColumnCollapsed(groupId) {
+  if (narrowBoard.matches) return groupId !== narrowOpenId;
+  return settings.boardCollapsedIds.includes(groupId);
+}
+
+/**
+ * Choose the column a narrow window keeps open, remembering it across opens.
+ * Cosmetic and window-shaped, so localStorage rather than settings.
+ * @param {string|null} groupId The column to open, or null to fold them all.
+ * @returns {void}
+ */
+function setNarrowOpen(groupId) {
+  narrowOpenId = groupId ?? null;
+  narrowChosen = true;
+  // Stored empty rather than removed: "" is a choice — every column folded —
+  // and a missing key is the absence of one.
+  localStorage.setItem("tabbit-board-open", groupId ?? "");
+}
+
+/**
+ * Switch between the single-group list and the multi-group board.
+ * @param {"list"|"board"} view The layout to show.
+ * @returns {Promise<void>}
+ */
+async function setDetailView(view) {
+  if (view === settings.detailView) return;
+  settings = await updateSettings({ detailView: view });
+  closeDrawer();
+  await render({ seedEdits: true });
+}
+
+/**
+ * Show or hide the parts of the page that only make sense for one group. The
+ * board isn't about a single group, so its identity, status bars and per-group
+ * actions step aside rather than claiming to describe what you're looking at.
+ * @param {import("../lib/models.js").TabGroup} group The current group.
+ * @returns {void}
+ */
+function applyDetailView(group) {
+  const board = isBoard();
+  // The board is the one layout that owns the whole viewport: its columns are
+  // full height and it scrolls sideways, so the page stops scrolling vertically.
+  document.body.classList.toggle("is-board", board);
+  document.getElementById("m-board").hidden = !board;
+  document.getElementById("m-tabs").hidden = board;
+  document.getElementById("m-dupes").hidden = board || document.getElementById("m-dupes").hidden;
+  document.querySelector(".head-status").hidden = board;
+  document.querySelector(".tabs-search").hidden = board;
+  document.getElementById("m-sort").hidden = board;
+  document.getElementById("m-add-toggle").hidden = board;
+  // The density button stays: it means "how much room does one tab get", which
+  // the board answers with its own scale rather than not at all.
+  document.getElementById("m-style-toggle").hidden = false;
+  document.getElementById("m-tabs-count").hidden = board;
+  document.getElementById("m-board-add-wrap").hidden = !board;
+  document.getElementById("m-board-fold").hidden = !board;
+  document.getElementById("m-continue").hidden = board;
+  document.getElementById("m-open-all").hidden = board;
+  document.getElementById("m-more").hidden = board;
+  document.getElementById("m-color").hidden = board;
+  // Everything below describes one group, and the board is not about one group.
+  // Left showing, each would be describing whichever group you last had open.
+  if (board) {
+    document.getElementById("m-settings").hidden = true;
+    document.getElementById("m-summary").setAttribute("aria-expanded", "false");
+  } else {
+    hidePeek();
+  }
+  applyStyleButtons();
+  applyDrawerMode();
+
+  const boardToggle = document.getElementById("m-board-toggle");
+  boardToggle.classList.toggle("is-active", board);
+  boardToggle.setAttribute("aria-pressed", String(board));
+  boardToggle.title = board ? "Back to the group" : "Show the board";
+
+  const boardBtn = document.getElementById("m-side-board");
+  boardBtn.classList.toggle("is-active", board);
+  boardBtn.setAttribute("aria-current", String(board));
+  document.getElementById("m-side-board-count").textContent =
+    settings.boardGroupIds.length ? String(settings.boardGroupIds.length) : "";
+
+  const title = document.getElementById("m-title");
+  if (board) {
+    title.textContent = "Board";
+    title.style.cursor = "default";
+    document.getElementById("m-tabs-badge").textContent =
+      `${settings.boardGroupIds.length} group${settings.boardGroupIds.length === 1 ? "" : "s"}`;
+  } else if (group) {
+    title.style.cursor = "text";
+    title.textContent = group.name;
+  }
+  // The browser tab's own title follows the same rule: on the board it would
+  // otherwise keep naming whichever group the popup happened to open.
+  document.title = board ? "Board · Tabbit" : group ? `${group.name} · Tabbit` : "Tabbit";
+}
+
+/**
+ * Paint the board from the saved order, dropping ids whose group is gone.
+ * @returns {Promise<void>}
+ */
+async function renderBoard() {
+  const host = document.getElementById("m-board");
+  // The peek points at a spine that is about to be replaced.
+  hidePeek();
+  host.classList.toggle("is-rows-compact", settings.boardRowStyle === "compact");
+  host.classList.toggle("is-rows-minimal", settings.boardRowStyle === "minimal");
+
+  // A repaint must not throw away where each column was scrolled to — ticking a
+  // tab off halfway down a long column would otherwise snap it back to the top.
+  const scrolled = new Map();
+  host.querySelectorAll(".board-panel").forEach((p) => {
+    const body = p.querySelector(".board-panel-body");
+    if (body) scrolled.set(p.dataset.groupId, body.scrollTop);
+  });
+  const scrolledAcross = host.scrollLeft;
+
+  host.innerHTML = "";
+  const groups = await getGroups();
+  const byId = new Map(groups.map((g) => [g.id, g]));
+
+  const live = settings.boardGroupIds.filter((id) => byId.has(id));
+  const folded = settings.boardCollapsedIds.filter((id) => live.includes(id));
+  if (live.length !== settings.boardGroupIds.length ||
+      folded.length !== settings.boardCollapsedIds.length) {
+    settings = await updateSettings({ boardGroupIds: live, boardCollapsedIds: folded });
+  }
+  // Fold-all reads the board rather than tracking it, so it is synced here —
+  // from the same pruned list the columns themselves are built from.
+  syncFoldAll();
+
+  if (live.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "board-empty";
+    empty.textContent = "Nothing on the board yet. Add a group, or drag one in from the list on the left.";
+    host.appendChild(empty);
+    return;
+  }
+  // Narrow, one column is open at a time — so on arrival, or when the open one
+  // has left the board, something has to be: the group this page was opened on
+  // if it's up here, otherwise the first column.
+  if (narrowBoard.matches) {
+    const gone = narrowOpenId === null ? !narrowChosen : !live.includes(narrowOpenId);
+    if (gone) setNarrowOpen(live.includes(GROUP_ID) ? GROUP_ID : live[0]);
+  }
+  live.forEach((id) => host.appendChild(boardPanel(byId.get(id))));
+
+  host.scrollLeft = scrolledAcross;
+  host.querySelectorAll(".board-panel").forEach((p) => {
+    const body = p.querySelector(".board-panel-body");
+    const at = scrolled.get(p.dataset.groupId);
+    if (body && at) body.scrollTop = at;
+  });
+}
+
+/**
+ * Build one group column: a header you drag to rearrange, then its tabs as rows.
+ * Collapsed, the column is only its header — a spine holding the group's place
+ * in the order without spending width.
+ * @param {import("../lib/models.js").TabGroup} g The group.
+ * @returns {HTMLElement} The panel element.
+ */
+function boardPanel(g) {
+  const done = g.tabs.filter((t) => t.done).length;
+  const collapsed = isColumnCollapsed(g.id);
+  const panel = document.createElement("section");
+  panel.className = "board-panel" + (collapsed ? " is-collapsed" : "");
+  panel.dataset.groupId = g.id;
+  // Progress, painted up the spine's own height. `3/12` rotated ninety degrees
+  // is something you decode; a fill is something you see.
+  const pct = g.tabs.length ? Math.round((done / g.tabs.length) * 100) : 0;
+  panel.style.setProperty("--spine-pct", `${pct}%`);
+  panel.style.setProperty("--spine-color", GROUP_COLOR_HEX[g.color]);
+
+  const head = document.createElement("div");
+  head.className = "board-panel-head";
+  head.draggable = true;
+  head.title = `${g.name} — ${done}/${g.tabs.length} done`;
+
+  // A button, not a bare chevron: folding a column has to be keyboard-reachable.
+  const fold = boardHeadButton(
+    collapsed ? "Expand column" : "Collapse column",
+    `<svg class="board-panel-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>`,
+    () => toggleColumnCollapse(g.id)
+  );
+  fold.classList.add("board-panel-fold");
+  fold.setAttribute("aria-expanded", String(!collapsed));
+
+  const dot = document.createElement("span");
+  dot.className = "board-panel-dot";
+  dot.style.background = GROUP_COLOR_HEX[g.color];
+
+  const name = document.createElement("span");
+  name.className = "board-panel-name";
+  name.textContent = g.name;
+
+  const count = document.createElement("span");
+  count.className = "board-panel-count";
+  count.textContent = `${done}/${g.tabs.length}`;
+
+  const actions = document.createElement("div");
+  actions.className = "board-panel-actions";
+  actions.append(
+    boardHeadButton(
+      "Add tabs to this group",
+      `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+      () => openAddLinks(g.id)
+    ),
+    boardHeadButton(
+      "Open this group on its own",
+      `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/></svg>`,
+      async () => { await setDetailView("list"); await switchGroup(g.id); }
+    ),
+    boardHeadButton(
+      "Remove from board",
+      `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>`,
+      () => removeFromBoard(g.id)
+    )
+  );
+
+  head.append(fold, dot, name, count, actions);
+  wirePanelDrag(panel, head, g.id);
+  panel.appendChild(head);
+  if (collapsed) {
+    wireSpine(panel, g);
+    return panel;
+  }
+
+  const body = document.createElement("div");
+  body.className = "board-panel-body";
+  const undoneTabs = g.tabs.filter((t) => !t.done);
+  const doneTabs = g.tabs.filter((t) => t.done);
+
+  if (g.tabs.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "board-panel-empty";
+    empty.textContent = "No tabs in this group.";
+    body.appendChild(empty);
+  } else {
+    // Only the undone run is reorderable — finished tabs are parked, not
+    // arranged, and they fold away below into their own block.
+    undoneTabs.forEach((tab) => body.appendChild(boardRow(g, tab, true)));
+    if (doneTabs.length > 0) body.appendChild(boardDoneSection(g, doneTabs));
+  }
+
+  panel.appendChild(body);
+  return panel;
+}
+
+/**
+ * The folded "Done" block at the foot of a column. It exists only when the
+ * group has finished tabs: an empty "0 done" row would be a permanent reminder
+ * of nothing. Folded by default — done work is a record, not a workspace.
+ * @param {import("../lib/models.js").TabGroup} g The column's group.
+ * @param {import("../lib/models.js").SavedTab[]} tabs Its done tabs.
+ * @returns {HTMLElement} The block.
+ */
+function boardDoneSection(g, tabs) {
+  const key = `tabbit-board-done-${g.id}`;
+  const open = localStorage.getItem(key) === "1";
+
+  const wrap = document.createElement("div");
+  wrap.className = "board-done" + (open ? " is-open" : "");
+
+  const head = document.createElement("button");
+  head.type = "button";
+  head.className = "board-done-head";
+  head.setAttribute("aria-expanded", String(open));
+  head.innerHTML =
+    `<svg class="board-done-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>` +
+    `<span class="board-done-label">Done</span>` +
+    `<span class="board-done-count mono">${tabs.length}</span>`;
+  // Folding is pure display, so it toggles in place rather than repainting the
+  // board — a repaint here would be a lot of work to end up looking identical.
+  head.addEventListener("click", () => {
+    const nowOpen = !wrap.classList.contains("is-open");
+    wrap.classList.toggle("is-open", nowOpen);
+    head.setAttribute("aria-expanded", String(nowOpen));
+    localStorage.setItem(key, nowOpen ? "1" : "0");
+  });
+
+  const body = document.createElement("div");
+  body.className = "board-done-body";
+  tabs.forEach((tab) => body.appendChild(boardRow(g, tab, false)));
+
+  wrap.append(head, body);
+  return wrap;
+}
+
+/**
+ * Build one small icon button for a column header. Explicitly not draggable, so
+ * pressing it doesn't start dragging the column it sits in.
+ * @param {string} label Tooltip and accessible name.
+ * @param {string} svg Inline icon markup.
+ * @param {() => void} onClick Click handler.
+ * @returns {HTMLButtonElement} The button.
+ */
+function boardHeadButton(label, svg, onClick) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "board-panel-btn";
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  btn.draggable = false;
+  btn.innerHTML = svg;
+  btn.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
+  return btn;
+}
+
+/**
+ * Fold or unfold a column, remembering it with the rest of the arrangement.
+ * @param {string} groupId The column's group id.
+ * @returns {Promise<void>}
+ */
+async function toggleColumnCollapse(groupId) {
+  // Narrow, folding is an accordion rather than a per-column state: the window
+  // has room for one open column, so unfolding this one folds the last one.
+  if (narrowBoard.matches) {
+    setNarrowOpen(narrowOpenId === groupId ? null : groupId);
+  } else {
+    const ids = isColumnCollapsed(groupId)
+      ? settings.boardCollapsedIds.filter((id) => id !== groupId)
+      : [...settings.boardCollapsedIds, groupId];
+    settings = await updateSettings({ boardCollapsedIds: ids });
+  }
+  await renderBoard();
+}
+
+/**
+ * Give a folded column the two jobs a 38px spine can still do: say what it is
+ * holding when you hover it, and take tabs dragged in from another column. A
+ * parked group you can still file into is parked; one you can't is filed away.
+ * @param {HTMLElement} panel The collapsed panel.
+ * @param {import("../lib/models.js").TabGroup} g Its group.
+ * @returns {void}
+ */
+function wireSpine(panel, g) {
+  panel.addEventListener("mouseenter", () => schedulePeek(panel, g));
+  panel.addEventListener("mouseleave", hidePeek);
+  // Keyboard users get the same look, without the dwell: focus is deliberate in
+  // a way that passing the pointer over a spine is not.
+  panel.addEventListener("focusin", () => showPeek(panel, g));
+  panel.addEventListener("focusout", hidePeek);
+
+  panel.addEventListener("dragover", (e) => {
+    if (!dragBoardTab || dragBoardTab.groupId === g.id) return;
+    e.preventDefault();
+    // The board behind the spine appends whole groups; a tab is not one.
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "move";
+    panel.classList.add("is-tab-target");
+  });
+  panel.addEventListener("dragleave", () => panel.classList.remove("is-tab-target"));
+  panel.addEventListener("drop", (e) => {
+    if (!dragBoardTab || dragBoardTab.groupId === g.id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    panel.classList.remove("is-tab-target");
+    hidePeek();
+    moveTabToGroup(dragBoardTab.groupId, g.id, dragBoardTab.tabId);
+  });
+}
+
+/** How many undone tabs a spine's peek lists before it says "and N more". */
+const PEEK_ROWS = 5;
+/** Pending hover-dwell timer for the spine peek. */
+let peekTimer = null;
+
+/**
+ * Show the peek after a short dwell, so sweeping the pointer across a row of
+ * spines doesn't flash a card per spine.
+ * @param {HTMLElement} panel The spine being hovered.
+ * @param {import("../lib/models.js").TabGroup} g Its group.
+ * @returns {void}
+ */
+function schedulePeek(panel, g) {
+  clearTimeout(peekTimer);
+  peekTimer = setTimeout(() => showPeek(panel, g), 260);
+}
+
+/**
+ * Show what a folded column is holding, beside its spine. Read-only and
+ * click-through: it answers "is what I want in there?" without asking you to
+ * unfold the column to find out.
+ * @param {HTMLElement} panel The spine to sit beside.
+ * @param {import("../lib/models.js").TabGroup} g Its group.
+ * @returns {void}
+ */
+function showPeek(panel, g) {
+  clearTimeout(peekTimer);
+  const peek = document.getElementById("m-board-peek");
+  const done = g.tabs.filter((t) => t.done).length;
+  const undone = g.tabs.filter((t) => !t.done);
+
+  peek.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "board-peek-head";
+  const dot = document.createElement("span");
+  dot.className = "board-panel-dot";
+  dot.style.background = GROUP_COLOR_HEX[g.color];
+  const name = document.createElement("span");
+  name.className = "board-peek-name";
+  name.textContent = g.name;
+  const count = document.createElement("span");
+  count.className = "board-peek-count mono";
+  count.textContent = `${done}/${g.tabs.length}`;
+  head.append(dot, name, count);
+  peek.appendChild(head);
+
+  if (undone.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "board-peek-empty";
+    empty.textContent = g.tabs.length ? "Everything here is done." : "No tabs in this group.";
+    peek.appendChild(empty);
+  } else {
+    undone.slice(0, PEEK_ROWS).forEach((t) => {
+      const row = document.createElement("div");
+      row.className = "board-peek-row";
+      row.textContent = t.title;
+      peek.appendChild(row);
+    });
+    if (undone.length > PEEK_ROWS) {
+      const more = document.createElement("div");
+      more.className = "board-peek-more";
+      more.textContent = `and ${undone.length - PEEK_ROWS} more`;
+      peek.appendChild(more);
+    }
+  }
+
+  // Measured after it's on screen, because where it fits depends on how tall it
+  // came out. Sits to the right of the spine unless that would leave the window,
+  // and is nudged up rather than allowed to run off the bottom.
+  peek.hidden = false;
+  const spine = panel.getBoundingClientRect();
+  const box = peek.getBoundingClientRect();
+  const right = spine.right + 8;
+  const left = right + box.width > window.innerWidth ? spine.left - 8 - box.width : right;
+  peek.style.left = `${Math.max(8, left)}px`;
+  peek.style.top = `${Math.max(8, Math.min(spine.top, window.innerHeight - box.height - 8))}px`;
+}
+
+/**
+ * Hide the spine peek and cancel any pending one.
+ * @returns {void}
+ */
+function hidePeek() {
+  clearTimeout(peekTimer);
+  const peek = document.getElementById("m-board-peek");
+  if (peek) peek.hidden = true;
+}
+
+/**
+ * Whether every column on the board is folded right now.
+ * @returns {boolean}
+ */
+function allColumnsFolded() {
+  return settings.boardGroupIds.length > 0 &&
+    settings.boardGroupIds.every((id) => isColumnCollapsed(id));
+}
+
+/**
+ * Reflect what the fold-all button would do next. It reads the board rather
+ * than remembering a state, so per-column folds and the narrow accordion both
+ * keep it honest.
+ * @returns {void}
+ */
+function syncFoldAll() {
+  const btn = document.getElementById("m-board-fold");
+  if (btn.hidden) return;
+  const folded = allColumnsFolded();
+  btn.disabled = settings.boardGroupIds.length === 0;
+  btn.classList.toggle("is-active", folded);
+  btn.setAttribute("aria-pressed", String(folded));
+  btn.title = folded ? "Unfold every column" : "Fold every column to a spine";
+  document.getElementById("m-board-fold-label").textContent = folded ? "Unfold all" : "Fold all";
+}
+
+/**
+ * Fold every column, or unfold them all if they already are. One click for what
+ * is otherwise a click per column, in either direction.
+ * @returns {Promise<void>}
+ */
+async function toggleFoldAll() {
+  const unfold = allColumnsFolded();
+  if (narrowBoard.matches) {
+    // A narrow window can only ever unfold to one column, so "unfold all" here
+    // means "open the first one".
+    setNarrowOpen(unfold ? settings.boardGroupIds[0] ?? null : null);
+  } else {
+    settings = await updateSettings({
+      boardCollapsedIds: unfold ? [] : [...settings.boardGroupIds],
+    });
+  }
+  await renderBoard();
+}
+
+/**
+ * Move a tab out of one group and into another. The one way tabs cross groups
+ * on the board — dropped onto a folded column — so it carries an Undo: a drag
+ * that lands one spine over is easy to do by accident.
+ *
+ * A tab being followed loses its follow: the worker untracks a browser tab
+ * whose saved tab has left the group, and re-opening it from its new group
+ * starts the link again.
+ * @param {string} fromId The group the tab is leaving.
+ * @param {string} toId The group it joins.
+ * @param {string} tabId The tab to move.
+ * @returns {Promise<void>}
+ */
+async function moveTabToGroup(fromId, toId, tabId) {
+  if (fromId === toId) return;
+  let moved = null;
+  let fromIndex = -1;
+  await updateGroup(fromId, (g) => {
+    fromIndex = g.tabs.findIndex((t) => t.id === tabId);
+    if (fromIndex === -1) return false;
+    [moved] = g.tabs.splice(fromIndex, 1);
+  });
+  if (!moved) return;
+
+  // `preDoneIndex` is a slot in the group the tab is leaving, so it means
+  // nothing in the one it joins — but Undo has to be able to give it back.
+  const priorPreDone = moved.preDoneIndex ?? null;
+  moved.preDoneIndex = null;
+  const target = await updateGroup(toId, (g) => { insertTab(g, moved); });
+  /** Put the tab back where it was, exactly as it was. */
+  const putBack = async () => {
+    moved.preDoneIndex = priorPreDone;
+    await updateGroup(fromId, (g) => {
+      g.tabs.splice(Math.min(fromIndex, g.tabs.length), 0, moved);
+    });
+  };
+
+  if (!target) {
+    // The target group was deleted between the drag and the drop. Putting the
+    // tab back is the only outcome that doesn't quietly lose it.
+    await putBack();
+    await render();
+    return;
+  }
+
+  await render();
+  showToast(`Moved "${moved.title}" to ${target.name}`, {
+    actionLabel: "Undo",
+    onAction: async () => {
+      await updateGroup(toId, (g) => { g.tabs = g.tabs.filter((t) => t.id !== tabId); });
+      await putBack();
+      await render();
+    },
+  });
+}
+
+/**
+ * Add a tab to a group in the place its state asks for: done tabs sink to the
+ * bottom of a column, so an undone arrival lands at the end of the undone run
+ * rather than below finished work.
+ * @param {import("../lib/models.js").TabGroup} g The receiving group.
+ * @param {import("../lib/models.js").SavedTab} tab The arriving tab.
+ * @returns {void}
+ */
+function insertTab(g, tab) {
+  const firstDone = g.tabs.findIndex((t) => t.done);
+  if (tab.done || firstDone === -1) g.tabs.push(tab);
+  else g.tabs.splice(firstDone, 0, tab);
+}
+
+
+/**
+ * One tab row inside a board column: tick it off, drag it by its grip to
+ * reorder, or click to open it.
+ * @param {import("../lib/models.js").TabGroup} g The owning group.
+ * @param {import("../lib/models.js").SavedTab} tab The tab.
+ * @param {boolean} canDrag Whether this row can be reordered (undone tabs only).
+ * @returns {HTMLElement} The row.
+ */
+function boardRow(g, tab, canDrag) {
+  const row = document.createElement("div");
+  row.className = "board-row" + (tab.done ? " done" : "");
+  row.dataset.tabId = tab.id;
+  row.title = `${tab.title}\n${hostOf(tab.url)}`;
+
+  const check = document.createElement("input");
+  check.type = "checkbox";
+  check.className = "check";
+  check.checked = !!tab.done;
+  check.title = tab.done ? "Mark not done" : "Mark done";
+  check.addEventListener("click", (e) => e.stopPropagation());
+  check.addEventListener("change", async () => {
+    const fresh = await getGroup(g.id);
+    const target = fresh?.tabs.find((t) => t.id === tab.id);
+    if (!target) return;
+    // Ticking sinks the tab to the bottom of the column and remembers where it
+    // came from, so unticking puts it back where you had it.
+    await setTabDone(fresh, target, check.checked);
+  });
+
+  const fav = tabCardFavicon(tab);
+
+  const title = document.createElement("span");
+  title.className = "board-row-title";
+  title.textContent = tab.title;
+
+  row.append(check, fav, title);
+
+  if (canDrag) {
+    const grip = document.createElement("button");
+    grip.type = "button";
+    grip.className = "board-row-grip";
+    grip.title = "Drag, or use ↑/↓ to reorder";
+    grip.setAttribute("aria-label", "Reorder tab — use arrow up or down");
+    grip.innerHTML = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg>`;
+    row.appendChild(grip);
+    wireBoardRowDrag(row, grip, g, tab);
+    if (focusBoardGrip?.groupId === g.id && focusBoardGrip?.tabId === tab.id) {
+      focusBoardGrip = null;
+      requestAnimationFrame(() => grip.focus());
+    }
+  }
+
+  row.addEventListener("click", async () => {
+    const fresh = await getGroup(g.id);
+    const target = fresh?.tabs.find((t) => t.id === tab.id);
+    if (!fresh || !target) return;
+    await openTrackedTabs(fresh, [target]);
+    target.lastOpenedAt = Date.now();
+    fresh.lastOpenedAt = target.lastOpenedAt;
+    await upsertGroup(fresh);
+    await render();
+  });
+  return row;
+}
+
+/**
+ * Wire a board row for reordering. The row itself opens its tab on click, so it
+ * only becomes draggable while the grip is held — the grip is the handle, the
+ * row is the surface. Rows accept drops from their own column only, so a drag
+ * inside a column can only ever reorder it; the one way out is a folded
+ * column's spine, which files the tab into that group (see {@link wireSpine}).
+ * @param {HTMLElement} row The row element.
+ * @param {HTMLElement} grip Its drag handle.
+ * @param {import("../lib/models.js").TabGroup} g The owning group.
+ * @param {import("../lib/models.js").SavedTab} tab The row's tab.
+ * @returns {void}
+ */
+function wireBoardRowDrag(row, grip, g, tab) {
+  grip.addEventListener("click", (e) => e.stopPropagation());
+  grip.addEventListener("mousedown", () => { row.draggable = true; });
+  grip.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowUp") { e.preventDefault(); moveBoardTabKeyboard(g, tab, -1); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); moveBoardTabKeyboard(g, tab, 1); }
+  });
+
+  row.addEventListener("dragstart", (e) => {
+    dragBoardTab = { groupId: g.id, tabId: tab.id };
+    // A peek left open would sit over the spines this drag is aiming at.
+    hidePeek();
+    row.classList.add("is-dragging");
+    e.dataTransfer.effectAllowed = "move";
+    try { e.dataTransfer.setData("text/plain", tab.id); } catch { /* ignore */ }
+  });
+  row.addEventListener("dragend", () => {
+    dragBoardTab = null;
+    row.draggable = false;
+    document.querySelectorAll(".board-row").forEach((r) =>
+      r.classList.remove("is-dragging", "drop-before", "drop-after")
+    );
+    document.querySelectorAll(".board-panel.is-tab-target")
+      .forEach((p) => p.classList.remove("is-tab-target"));
+  });
+
+  // Stop propagation throughout: the column underneath is itself a drop target
+  // for whole groups, and must not read a tab drag as one.
+  row.addEventListener("dragover", (e) => {
+    if (!dragBoardTab || dragBoardTab.groupId !== g.id || dragBoardTab.tabId === tab.id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "move";
+    const rect = row.getBoundingClientRect();
+    const after = e.clientY - rect.top > rect.height / 2;
+    row.classList.toggle("drop-after", after);
+    row.classList.toggle("drop-before", !after);
+  });
+  row.addEventListener("dragleave", () => {
+    row.classList.remove("drop-before", "drop-after");
+  });
+  row.addEventListener("drop", (e) => {
+    if (!dragBoardTab || dragBoardTab.groupId !== g.id || dragBoardTab.tabId === tab.id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const after = row.classList.contains("drop-after");
+    row.classList.remove("drop-before", "drop-after");
+    reorderBoardTab(g.id, dragBoardTab.tabId, tab.id, after);
+  });
+}
+
+/**
+ * Move a tab next to another within its own group and persist it. Writes the
+ * group's real tab order, so the list view and the popup see the same sequence.
+ * @param {string} groupId The owning group.
+ * @param {string} fromId The dragged tab id.
+ * @param {string} toId The drop-target tab id.
+ * @param {boolean} after Insert after the target (else before).
+ * @returns {Promise<void>}
+ */
+async function reorderBoardTab(groupId, fromId, toId, after) {
+  const group = await getGroup(groupId);
+  if (!group) return;
+  const from = group.tabs.findIndex((t) => t.id === fromId);
+  if (from === -1) return;
+  const [moved] = group.tabs.splice(from, 1);
+  const target = group.tabs.findIndex((t) => t.id === toId);
+  if (target === -1) { group.tabs.splice(from, 0, moved); return; }
+  group.tabs.splice(after ? target + 1 : target, 0, moved);
+  await upsertGroup(group);
+  await render();
+}
+
+/**
+ * Keyboard reorder inside a column: move a tab one slot up or down among its
+ * undone siblings — the same set the grip drags across — keeping focus on it.
+ * @param {import("../lib/models.js").TabGroup} g The owning group.
+ * @param {import("../lib/models.js").SavedTab} tab The tab to move.
+ * @param {number} dir -1 to move up, +1 to move down.
+ * @returns {void}
+ */
+function moveBoardTabKeyboard(g, tab, dir) {
+  const order = g.tabs.filter((t) => !t.done);
+  const idx = order.findIndex((t) => t.id === tab.id);
+  const targetIdx = idx + dir;
+  if (idx === -1 || targetIdx < 0 || targetIdx >= order.length) return;
+  focusBoardGrip = { groupId: g.id, tabId: tab.id };
+  reorderBoardTab(g.id, tab.id, order[targetIdx].id, dir > 0);
+}
+
+/**
+ * Drag a panel by its header to reorder the board.
+ * @param {HTMLElement} panel The panel element.
+ * @param {HTMLElement} head Its header (the drag handle).
+ * @param {string} groupId The panel's group id.
+ * @returns {void}
+ */
+function wirePanelDrag(panel, head, groupId) {
+  head.addEventListener("dragstart", (e) => {
+    dragPanelId = groupId;
+    panel.classList.add("is-dragging");
+    e.dataTransfer.effectAllowed = "move";
+    try { e.dataTransfer.setData("text/plain", groupId); } catch { /* ignore */ }
+  });
+  head.addEventListener("dragend", () => {
+    dragPanelId = null;
+    document.querySelectorAll(".board-panel").forEach((p) =>
+      p.classList.remove("is-dragging", "drop-before", "drop-after")
+    );
+    document.getElementById("m-sidebar").classList.remove("is-drop-target");
+  });
+
+  panel.addEventListener("dragover", (e) => {
+    // Accepts a panel being rearranged, or a group dragged in from the sidebar.
+    // A tab being reordered inside this column is not either of those.
+    if (dragBoardTab) return;
+    if (!dragPanelId && !dragSidebarGroupId) return;
+    const moving = dragPanelId ?? dragSidebarGroupId;
+    if (moving === groupId) return;
+    e.preventDefault();
+    // The board behind this column is itself a drop target, and appends what it
+    // is given. Aiming at a column is a request for a position, so the column
+    // has to claim the drop rather than let it fall through and be appended.
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "move";
+    const rect = panel.getBoundingClientRect();
+    const after = e.clientX - rect.left > rect.width / 2;
+    panel.classList.toggle("drop-after", after);
+    panel.classList.toggle("drop-before", !after);
+  });
+  panel.addEventListener("dragleave", () => {
+    panel.classList.remove("drop-before", "drop-after");
+  });
+  panel.addEventListener("drop", (e) => {
+    if (dragBoardTab) return;
+    const moving = dragPanelId ?? dragSidebarGroupId;
+    if (!moving || moving === groupId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    panel.classList.remove("drop-before", "drop-after");
+    const after = e.clientX - panel.getBoundingClientRect().left > panel.getBoundingClientRect().width / 2;
+    moveOnBoard(moving, groupId, after);
+  });
+}
+
+/**
+ * Place a group next to another on the board, adding it if it wasn't there.
+ * @param {string} movingId The group being placed.
+ * @param {string} targetId The group to place it beside.
+ * @param {boolean} after Place after the target rather than before.
+ * @returns {Promise<void>}
+ */
+async function moveOnBoard(movingId, targetId, after) {
+  const order = settings.boardGroupIds.filter((id) => id !== movingId);
+  const at = order.indexOf(targetId);
+  if (at === -1) return;
+  order.splice(after ? at + 1 : at, 0, movingId);
+  settings = await updateSettings({ boardGroupIds: order });
+  await renderBoard();
+  applyDetailView(tickGroup);
+  // The drag may have come from the rail, which then has a group to mark.
+  renderSidebar();
+}
+
+/**
+ * Put a group on the board (at the end) and show the board.
+ * @param {string} groupId The group to add.
+ * @returns {Promise<void>}
+ */
+async function addToBoard(groupId) {
+  if (settings.boardGroupIds.includes(groupId)) return;
+  settings = await updateSettings({
+    boardGroupIds: [...settings.boardGroupIds, groupId],
+    detailView: "board",
+  });
+  await render();
+}
+
+/**
+ * Take a group off the board. The group itself is untouched.
+ * @param {string} groupId The group to remove.
+ * @returns {Promise<void>}
+ */
+async function removeFromBoard(groupId) {
+  settings = await updateSettings({
+    boardGroupIds: settings.boardGroupIds.filter((id) => id !== groupId),
+    // Don't remember a fold for a column that is no longer up — coming back
+    // later, the group should arrive open.
+    boardCollapsedIds: settings.boardCollapsedIds.filter((id) => id !== groupId),
+  });
+  await renderBoard();
+  applyDetailView(tickGroup);
+  renderSidebar();
+}
+
+/**
+ * Fill and open the "Add group" popover with everything not already up.
+ * @returns {Promise<void>}
+ */
+async function openBoardAdd() {
+  const pop = document.getElementById("m-board-add-pop");
+  const groups = await getGroups();
+  const available = groups.filter(
+    (g) => !g.archived && !settings.boardGroupIds.includes(g.id)
+  );
+
+  pop.innerHTML = "";
+  if (available.length === 0) {
+    const none = document.createElement("div");
+    none.className = "board-panel-empty";
+    none.textContent = "Every group is already on the board.";
+    pop.appendChild(none);
+  } else {
+    for (const g of available) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "menu-item";
+      item.innerHTML = `<span class="board-panel-dot" style="background:${GROUP_COLOR_HEX[g.color]}"></span>`;
+      const label = document.createElement("span");
+      label.textContent = g.name;
+      item.appendChild(label);
+      item.addEventListener("click", () => {
+        document.getElementById("m-board-add-pop").hidden = true;
+        addToBoard(g.id);
+      });
+      pop.appendChild(item);
+    }
+  }
+  pop.hidden = false;
+  document.getElementById("m-board-add").setAttribute("aria-expanded", "true");
+}
+
+// ============================================================
+// Sidebar — every group, one click away
+// ============================================================
+
+/**
+ * Paint the sidebar from storage: active groups first (pinned, then most
+ * recently opened), archived tucked underneath. The open group is highlighted.
+ * @returns {Promise<void>}
+ */
+async function renderSidebar() {
+  const list = document.getElementById("m-side-list");
+  const groups = await getGroups();
+  const sort = (arr) => arr.sort(
+    (a, b) => Number(b.pinned) - Number(a.pinned) ||
+      (b.lastOpenedAt ?? b.createdAt) - (a.lastOpenedAt ?? a.createdAt)
+  );
+  const active = sort(groups.filter((g) => !g.archived));
+  // Only show the archived block if something is in it, or if the group you
+  // are looking at is archived — otherwise the page isn't in its own list.
+  const archived = sort(groups.filter((g) => g.archived));
+
+  list.innerHTML = "";
+  if (active.length === 0 && archived.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "side-empty";
+    empty.textContent = "No other groups yet.";
+    list.appendChild(empty);
+    return;
+  }
+  active.forEach((g) => list.appendChild(sidebarItem(g)));
+  if (archived.length === 0) return;
+
+  // Keep the block open if you're looking at an archived group — otherwise the
+  // page you're on wouldn't appear in its own list.
+  const open = sidebarArchivedOpen || archived.some((g) => g.id === GROUP_ID);
+
+  const head = document.createElement("button");
+  head.type = "button";
+  head.className = "side-archived-head" + (open ? " is-open" : "");
+  head.setAttribute("aria-expanded", String(open));
+  head.innerHTML =
+    `<svg class="side-archived-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>` +
+    `<span>Archived</span><span class="side-count">${archived.length}</span>`;
+  head.addEventListener("click", () => {
+    sidebarArchivedOpen = !open;
+    localStorage.setItem("tabbit-side-archived", sidebarArchivedOpen ? "1" : "0");
+    renderSidebar();
+  });
+  list.appendChild(head);
+
+  if (open) archived.forEach((g) => list.appendChild(sidebarItem(g, true)));
+}
+
+/**
+ * One sidebar row.
+ * @param {import("../lib/models.js").TabGroup} g The group.
+ * @param {boolean} [archived] Whether it belongs to the archived block.
+ * @returns {HTMLElement} The row button.
+ */
+function sidebarItem(g, archived = false) {
+  const done = g.tabs.filter((t) => t.done).length;
+  const onBoard = settings.boardGroupIds.includes(g.id);
+  // On the board, no single group is what you are looking at — so nothing in
+  // the rail should claim to be the current one.
+  const current = g.id === GROUP_ID && !isBoard();
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "side-item" +
+    (current ? " is-active" : "") +
+    (archived ? " is-archived" : "") +
+    (onBoard ? " is-on-board" : "");
+  btn.setAttribute("aria-current", String(current));
+  btn.title = `${g.name} — ${done}/${g.tabs.length} done` +
+    (onBoard ? "\nOn the board — drag its column back here to take it off" : "");
+
+  const dot = document.createElement("span");
+  dot.className = "side-dot";
+  dot.style.background = GROUP_COLOR_HEX[g.color];
+
+  const name = document.createElement("span");
+  name.className = "side-name";
+  name.textContent = g.name;
+
+  const count = document.createElement("span");
+  count.className = "side-count";
+  count.textContent = `${done}/${g.tabs.length}`;
+
+  if (onBoard) {
+    const pip = document.createElement("span");
+    pip.className = "side-onboard";
+    pip.innerHTML = `<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="16" rx="1"/></svg>`;
+    btn.append(dot, name, pip, count);
+  } else {
+    btn.append(dot, name, count);
+  }
+
+  btn.addEventListener("click", async () => {
+    // From the board, picking a group means "show me this one" — so it also
+    // leaves board mode. Otherwise the click would appear to do nothing.
+    if (isBoard()) await setDetailView("list");
+    await switchGroup(g.id);
+  });
+
+  // Groups can be dragged from the rail onto the board — but only the ones that
+  // aren't already up there. Dragging a duplicate in has nowhere to land.
+  btn.draggable = !onBoard;
+  btn.addEventListener("dragstart", (e) => {
+    dragSidebarGroupId = g.id;
+    e.dataTransfer.effectAllowed = "copy";
+    try { e.dataTransfer.setData("text/plain", g.id); } catch { /* ignore */ }
+  });
+  btn.addEventListener("dragend", () => {
+    dragSidebarGroupId = null;
+    document.querySelectorAll(".board-panel").forEach((p) =>
+      p.classList.remove("drop-before", "drop-after")
+    );
+    document.getElementById("m-board").classList.remove("is-drop-target");
+  });
+  return btn;
+}
+
+/**
+ * Open a different group in place. The whole point of the sidebar is not
+ * needing another browser tab, so this swaps the page's state and rewrites the
+ * URL rather than navigating — a refresh or bookmark still lands correctly.
+ * @param {string} id The group to open.
+ * @returns {Promise<void>}
+ */
+async function switchGroup(id) {
+  if (!id || id === GROUP_ID) return;
+  GROUP_ID = id;
+  history.replaceState(null, "", `?groupId=${encodeURIComponent(id)}`);
+
+  // Per-group view state doesn't carry across.
+  closeDrawer();
+  closeAnyPopover();
+  tabQuery = "";
+  const search = document.getElementById("m-search");
+  search.value = "";
+  document.getElementById("m-search-clear").hidden = true;
+
+  await render({ seedEdits: true });
+  document.querySelector(".side-item.is-active")?.scrollIntoView({ block: "nearest" });
+}
+
+/**
+ * Pick a colour no existing group is using, so a new group is distinguishable
+ * at a glance. Falls back to the first colour once they're all taken.
+ * @param {import("../lib/models.js").TabGroup[]} groups The existing groups.
+ * @returns {string} A colour key.
+ */
+function nextFreeColor(groups) {
+  const used = new Set(groups.map((g) => g.color));
+  return (GROUP_COLORS.find((c) => !used.has(c.key)) ?? GROUP_COLORS[0]).key;
+}
+
+/**
+ * Create an empty group and drop straight into naming it. Creating a group used
+ * to be popup-only, so the detail page couldn't make anything; tabs go in
+ * afterwards via the quick-add row or by saving a window.
+ * @returns {Promise<void>}
+ */
+async function createEmptyGroup() {
+  const groups = await getGroups();
+  const group = createTabGroup({
+    name: "New group",
+    color: nextFreeColor(groups),
+    reminderMode: settings.defaultMode,
+    reminderCount: settings.defaultReminderCount,
+    tabs: [],
+  });
+  await upsertGroup(group);
+  GROUP_ID = null;               // force switchGroup to treat this as a change
+  await switchGroup(group.id);
+  document.getElementById("m-title").click();  // open the rename input
+}
+
+/**
+ * Snapshot every ordinary tab in this window into a new group and close them.
+ * Extension pages are skipped by the http(s) filter, so this page survives —
+ * which is what you want, since it's where the new group appears.
+ * @returns {Promise<void>}
+ */
+async function saveThisWindow() {
+  const open = await chrome.tabs.query({ currentWindow: true });
+  const targets = open.filter((t) => /^https?:/.test(t.url ?? ""));
+  if (targets.length === 0) {
+    showToast("No saveable tabs in this window");
+    return;
+  }
+
+  const savedTabs = targets.map((t) => {
+    const st = createSavedTab(t);
+    st.previewKey = previewKeyForUrl(t.url);
+    return st;
+  });
+  const groups = await getGroups();
+  const group = createTabGroup({
+    name: `Window · ${formatDate(Date.now())}`,
+    color: nextFreeColor(groups),
+    reminderMode: settings.defaultMode,
+    reminderCount: settings.defaultReminderCount,
+    tabs: savedTabs,
+  });
+
+  await pinPreviews(savedTabs.map((t) => t.previewKey));
+  await chrome.tabs.remove(targets.map((t) => t.id));
+  await upsertGroup(group);
+
+  GROUP_ID = null;
+  await switchGroup(group.id);
+  showToast(`Saved ${savedTabs.length} tab${savedTabs.length === 1 ? "" : "s"}`);
+}
+
+/**
+ * Show or hide the sidebar, remembering the choice. Cosmetic, so localStorage.
  * @param {boolean} [show] Force a state; omit to toggle.
  * @returns {void}
  */
-function toggleAddRow(show) {
-  const row = document.getElementById("m-add-row");
-  const open = show ?? row.hidden;
-  row.hidden = !open;
-  document.getElementById("m-add-toggle").classList.toggle("is-active", open);
-  if (open) document.getElementById("m-add-url").focus();
+function toggleSidebar(show) {
+  const bar = document.getElementById("m-sidebar");
+  const open = show ?? bar.hidden;
+  bar.hidden = !open;
+  document.getElementById("m-side-toggle").setAttribute("aria-expanded", String(open));
+  localStorage.setItem("tabbit-sidebar", open ? "1" : "0");
+}
+
+// ============================================================
+// Command palette — search every group
+// ============================================================
+
+/** Results currently listed in the palette, in display order. */
+let paletteHits = [];
+/** Index of the highlighted result. */
+let paletteCursor = 0;
+
+/**
+ * Open the palette and focus it. Groups are read once per open — cheap, and it
+ * guarantees the results reflect storage rather than this page's snapshot.
+ * @returns {Promise<void>}
+ */
+async function openPalette() {
+  const pal = document.getElementById("m-palette");
+  const input = document.getElementById("m-palette-input");
+  pal.hidden = false;
+  input.value = "";
+  await runPaletteSearch("");
+  input.focus();
 }
 
 /**
- * Wire the left-column tabs (Edit / Info). The active tab is remembered across
- * sessions in localStorage.
+ * Close the palette.
  * @returns {void}
  */
-function wireLeftTabs() {
-  const tabs = [...document.querySelectorAll(".ltab")];
-  // v2: reset stale stored prefs so the Info tab (HTML default) wins; the
-  // user's choice from here on is still remembered.
-  const saved = localStorage.getItem("tabbit-left-tab-v2");
-  if (saved && tabs.some((t) => t.dataset.tab === saved)) selectLeftTab(saved);
-  tabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      selectLeftTab(tab.dataset.tab);
-      localStorage.setItem("tabbit-left-tab-v2", tab.dataset.tab);
+function closePalette() {
+  document.getElementById("m-palette").hidden = true;
+  paletteHits = [];
+  paletteCursor = 0;
+}
+
+/**
+ * Search every group for a query and paint the results. With no query the
+ * palette lists the groups, so it doubles as a switcher.
+ * @param {string} query The raw query text.
+ * @returns {Promise<void>}
+ */
+async function runPaletteSearch(query) {
+  const q = query.trim().toLowerCase();
+  const groups = await getGroups();
+  const hits = [];
+
+  for (const g of groups) {
+    if (!q || g.name.toLowerCase().includes(q)) {
+      hits.push({ kind: "group", group: g, score: g.name.toLowerCase().startsWith(q) ? 0 : 1 });
+    }
+  }
+  if (q) {
+    for (const g of groups) {
+      for (const tab of g.tabs) {
+        const title = tab.title.toLowerCase();
+        const host = hostOf(tab.url).toLowerCase();
+        const url = tab.url.toLowerCase();
+        const note = (tab.note ?? "").toLowerCase();
+        // Rank by where the match landed: a title beats a host beats a buried
+        // note, so the obvious result is the one under the cursor.
+        let score = null;
+        if (title.startsWith(q)) score = 2;
+        else if (title.includes(q)) score = 3;
+        else if (host.includes(q)) score = 4;
+        else if (url.includes(q)) score = 5;
+        else if (note.includes(q)) score = 6;
+        if (score !== null) hits.push({ kind: "tab", group: g, tab, score });
+      }
+    }
+  }
+
+  hits.sort((a, b) => a.score - b.score);
+  paletteHits = hits.slice(0, 50);
+  paletteCursor = 0;
+  paintPalette();
+}
+
+/**
+ * Render the palette's result list.
+ * @returns {void}
+ */
+function paintPalette() {
+  const host = document.getElementById("m-palette-results");
+  host.innerHTML = "";
+
+  if (paletteHits.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "palette-empty";
+    empty.textContent = "Nothing matched.";
+    host.appendChild(empty);
+    return;
+  }
+
+  let lastKind = null;
+  paletteHits.forEach((hit, i) => {
+    if (hit.kind !== lastKind) {
+      const label = document.createElement("div");
+      label.className = "palette-section";
+      label.textContent = hit.kind === "group" ? "Groups" : "Tabs";
+      host.appendChild(label);
+      lastKind = hit.kind;
+    }
+    host.appendChild(paletteRow(hit, i));
+  });
+}
+
+/**
+ * Build one palette result row.
+ * @param {{kind: string, group: import("../lib/models.js").TabGroup, tab?: import("../lib/models.js").SavedTab}} hit The result.
+ * @param {number} index Its position in {@link paletteHits}.
+ * @returns {HTMLElement} The row button.
+ */
+function paletteRow(hit, index) {
+  const row = document.createElement("button");
+  row.type = "button";
+  row.className = "palette-item" + (index === paletteCursor ? " is-cursor" : "");
+  row.dataset.index = String(index);
+
+  const dot = document.createElement("span");
+  dot.className = "palette-dot";
+  dot.style.background = GROUP_COLOR_HEX[hit.group.color];
+
+  const text = document.createElement("span");
+  text.className = "palette-text";
+  const title = document.createElement("span");
+  title.className = "palette-title";
+  const sub = document.createElement("span");
+  sub.className = "palette-sub";
+
+  if (hit.kind === "group") {
+    const done = hit.group.tabs.filter((t) => t.done).length;
+    title.textContent = hit.group.name;
+    sub.textContent = `${done}/${hit.group.tabs.length} done${hit.group.archived ? " · archived" : ""}`;
+    text.append(title, sub);
+    row.append(dot, text);
+  } else {
+    title.textContent = hit.tab.title;
+    sub.textContent = hostOf(hit.tab.url);
+    text.append(title, sub);
+    const badge = document.createElement("span");
+    badge.className = "palette-group";
+    badge.textContent = hit.group.name;
+    row.append(dot, text, badge);
+  }
+
+  row.addEventListener("click", () => activatePaletteHit(index));
+  row.addEventListener("mousemove", () => {
+    if (paletteCursor === index) return;
+    paletteCursor = index;
+    document.querySelectorAll(".palette-item").forEach((el) => {
+      el.classList.toggle("is-cursor", Number(el.dataset.index) === index);
     });
   });
+  return row;
 }
 
 /**
- * Activate one left-column tab and reveal its panel.
- * @param {string} name The tab key ("edit" | "info" | "add").
+ * Act on a result: open a tab, or switch to a group.
+ * @param {number} index The result index.
+ * @returns {Promise<void>}
+ */
+async function activatePaletteHit(index) {
+  const hit = paletteHits[index];
+  if (!hit) return;
+  closePalette();
+
+  if (hit.kind === "group") {
+    await switchGroup(hit.group.id);
+    return;
+  }
+  // Open through the group it belongs to, so follow-navigation still links it.
+  const fresh = await getGroup(hit.group.id);
+  const tab = fresh?.tabs.find((t) => t.id === hit.tab.id);
+  if (!fresh || !tab) return;
+  await openTrackedTabs(fresh, [tab]);
+  tab.lastOpenedAt = Date.now();
+  fresh.lastOpenedAt = tab.lastOpenedAt;
+  await upsertGroup(fresh);
+  if (fresh.id === GROUP_ID) await render();
+}
+
+/**
+ * Move the palette cursor and keep it in view.
+ * @param {number} delta +1 or -1.
  * @returns {void}
  */
-function selectLeftTab(name) {
-  document.querySelectorAll(".ltab").forEach((t) => {
-    const on = t.dataset.tab === name;
-    t.classList.toggle("is-active", on);
-    t.setAttribute("aria-selected", String(on));
+function movePaletteCursor(delta) {
+  if (paletteHits.length === 0) return;
+  paletteCursor = (paletteCursor + delta + paletteHits.length) % paletteHits.length;
+  document.querySelectorAll(".palette-item").forEach((el) => {
+    const on = Number(el.dataset.index) === paletteCursor;
+    el.classList.toggle("is-cursor", on);
+    if (on) el.scrollIntoView({ block: "nearest" });
   });
-  document.querySelectorAll(".ltab-panel").forEach((p) => {
-    p.classList.toggle("is-active", p.dataset.panel === name);
+}
+
+/**
+ * Wire the palette's trigger, input, and keyboard handling.
+ * @returns {void}
+ */
+function wirePalette() {
+  const input = document.getElementById("m-palette-input");
+  document.getElementById("m-palette").addEventListener("click", (e) => {
+    if (e.target.id === "m-palette") closePalette();
   });
-  // The Info panel is rendered lazily; fill it the moment it becomes visible.
-  if (name === "info" && tickGroup) renderInfoPanel(tickGroup);
+
+  let debounce = null;
+  input.addEventListener("input", () => {
+    clearTimeout(debounce);
+    debounce = setTimeout(() => runPaletteSearch(input.value), 90);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); movePaletteCursor(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); movePaletteCursor(-1); }
+    else if (e.key === "Enter") { e.preventDefault(); activatePaletteHit(paletteCursor); }
+  });
+}
+
+// ============================================================
+// Header — rename, colour, overflow menu, settings panel
+// ============================================================
+
+/**
+ * Wire click-to-rename on the page title. The heading swaps for an input in
+ * place; Enter or blur commits, Escape abandons. Renaming a group is common
+ * enough to be one click, and rare enough not to deserve a permanent field.
+ * @returns {void}
+ */
+function wireRename() {
+  const title = document.getElementById("m-title");
+  const input = document.getElementById("m-title-input");
+
+  const open = () => {
+    // The board's title is a mode label, not a group name — nothing to rename.
+    if (isBoard()) return;
+    input.value = tickGroup?.name ?? title.textContent;
+    title.hidden = true;
+    input.hidden = false;
+    input.focus();
+    input.select();
+  };
+  const close = () => {
+    input.hidden = true;
+    title.hidden = false;
+  };
+  const commit = async () => {
+    const next = input.value.trim();
+    close();
+    if (!next || !tickGroup || next === tickGroup.name) return;
+    const group = await loadGroup();
+    if (!group) return;
+    group.name = next;
+    await upsertGroup(group);
+    await render({ seedEdits: true });
+  };
+
+  title.addEventListener("click", open);
+  title.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); commit(); }
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+  });
+  input.addEventListener("blur", commit);
+}
+
+/**
+ * Wire the colour picker and overflow menu popovers: each toggles from its own
+ * button, and any click elsewhere closes both.
+ * @returns {void}
+ */
+function wirePopovers() {
+  const pairs = [
+    ["m-color", "m-color-pop"],
+    ["m-more", "m-menu"],
+  ];
+  for (const [btnId, popId] of pairs) {
+    const btn = document.getElementById(btnId);
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const pop = document.getElementById(popId);
+      const opening = pop.hidden;
+      closeAnyPopover();
+      pop.hidden = !opening;
+      btn.setAttribute("aria-expanded", String(opening));
+    });
+    document.getElementById(popId).addEventListener("click", (e) => e.stopPropagation());
+  }
+  document.addEventListener("click", () => closeAnyPopover());
+}
+
+/**
+ * Close every open popover.
+ * @returns {boolean} True if something was actually closed.
+ */
+function closeAnyPopover() {
+  let closed = false;
+  for (const [btnId, popId] of [["m-color", "m-color-pop"], ["m-more", "m-menu"]]) {
+    const pop = document.getElementById(popId);
+    if (!pop.hidden) {
+      pop.hidden = true;
+      document.getElementById(btnId).setAttribute("aria-expanded", "false");
+      closed = true;
+    }
+  }
+  if (closed) disarmDelete();
+  return closed;
+}
+
+/**
+ * Expand or collapse the settings panel behind the summary line. The reminder
+ * calendar and stats render only while it's open — they walk every preview in
+ * IndexedDB, which is wasted work for a panel nobody is looking at.
+ * @returns {void}
+ */
+function toggleSettings() {
+  const btn = document.getElementById("m-summary");
+  const panel = document.getElementById("m-settings");
+  const opening = panel.hidden;
+  panel.hidden = !opening;
+  btn.setAttribute("aria-expanded", String(opening));
+  if (opening && tickGroup) {
+    renderInfoPanel(tickGroup);
+    panel.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+}
+
+/**
+ * Whether the settings panel is currently expanded.
+ * @returns {boolean}
+ */
+function isSettingsOpen() {
+  return !document.getElementById("m-settings").hidden;
+}
+
+/**
+ * Build the one-line summary of everything hidden in the settings panel, so the
+ * collapsed state still tells you what the group is set to.
+ * @param {import("../lib/models.js").TabGroup} group The group.
+ * @returns {string} A "·"-separated summary.
+ */
+function summaryText(group) {
+  const parts = [];
+  parts.push(group.deadline ? `Due ${formatDate(group.deadline)}` : "No deadline");
+  if (group.deadline && group.reminderCount > 0) {
+    parts.push(`${group.reminderCount} reminder${group.reminderCount === 1 ? "" : "s"}`);
+    parts.push(MODES[group.reminderMode]?.label ?? group.reminderMode);
+  }
+  if (group.repeat && group.repeat !== "none") {
+    parts.push(`Repeats ${(REPEATS[group.repeat]?.label ?? group.repeat).toLowerCase()}`);
+  }
+  if (group.followNavigation) parts.push("Follows navigation");
+  if (group.pinned) parts.push("Pinned");
+  if (group.tags.length) parts.push(group.tags.map((t) => `#${t}`).join(" "));
+  return parts.join("  ·  ");
 }
 
 /** Reminder count bounds, mirrored by the stepper and saveEdits clamp. */
@@ -272,19 +2080,19 @@ async function render({ seedEdits = false } = {}) {
   document.getElementById("m-color").style.background = GROUP_COLOR_HEX[group.color];
   document.getElementById("m-title").textContent = group.name;
   document.getElementById("m-tabs-badge").textContent = `${group.tabs.length} tabs`;
+  document.getElementById("m-summary-text").textContent = summaryText(group);
 
-  // Reflect the group in the browser tab's own metadata (title + favicon),
-  // so the tab strip reads "Project · Tabbit" instead of the raw modal URL.
-  document.title = `${group.name} · Tabbit`;
+  // Reflect the group in the browser tab's own favicon, so the tab strip is
+  // recognizable instead of showing the raw modal URL. The title is set later,
+  // by applyDetailView, which knows whether the board or a group is showing.
   setFavicon(group.color);
 
-  // Auto-select the first tab if none chosen yet, or restore the selection if
-  // it still exists. Falls back to the first tab when the selected one is gone.
-  if (!group.tabs.some((t) => t.id === selectedTabId)) {
-    selectedTabId = group.tabs[0]?.id ?? null;
+  // The drawer is closed at rest — nothing is selected until the user asks.
+  if (selectedTabId && !group.tabs.some((t) => t.id === selectedTabId)) {
+    closeDrawer();
   }
 
-  // Dock: progress + time-left bars
+  // Header status: progress + time-left bars
   const doneCount = group.tabs.filter((t) => t.done).length;
   const total = group.tabs.length;
   const donePct = total ? Math.round((doneCount / total) * 100) : 0;
@@ -300,16 +2108,23 @@ async function render({ seedEdits = false } = {}) {
     edit.color = group.color;
     edit.mode = group.reminderMode;
     edit.tags = [...(group.tags ?? [])];
-    document.getElementById("m-name").value = group.name;
     document.getElementById("m-deadline").value = toLocalDatetimeInput(group.deadline);
     document.getElementById("m-count").value = String(group.reminderCount);
+    document.getElementById("m-follow").checked = !!group.followNavigation;
+    buildRepeatSelect(group.repeat);
     syncCountStepper();
     buildSwatches();
     buildModeToggle();
     buildTags();
   }
 
-  // Middle: duplicate banner + tab cards (sorted, then text-filtered)
+  // "Continue" is meaningless once everything is ticked off.
+  const nextUp = nextUndoneTab(group);
+  const cont = document.getElementById("m-continue");
+  cont.disabled = !nextUp;
+  cont.title = nextUp ? `Open "${nextUp.title}"` : "Every tab in this group is done";
+
+  // The tabs: duplicate banner + cards (sorted, then text-filtered)
   renderDupeBanner(group);
   const visible = sortedTabs(group).filter((t) => matchesQuery(t));
   document.getElementById("m-tabs-count").textContent =
@@ -318,8 +2133,7 @@ async function render({ seedEdits = false } = {}) {
   const compactStyle = settings.modalTabStyle !== "thumb";
   tabsHost.className = "tabs-stack" +
     (compactStyle ? " is-compact" : "") +
-    (settings.modalTabStyle === "minimal" ? " is-minimal" : "") +
-    (compactStyle && settings.modalTwoColumn ? " is-twocol" : "");
+    (settings.modalTabStyle === "minimal" ? " is-minimal" : "");
   tabsHost.innerHTML = "";
   if (visible.length === 0) {
     const empty = document.createElement("div");
@@ -331,41 +2145,51 @@ async function render({ seedEdits = false } = {}) {
     const done = visible.filter((t) => t.done);
     // Dragging only makes sense in the in-progress section, in manual, unfiltered order.
     const canDrag = sortMode === "manual" && !tabQuery;
-    if (inProgress.length) {
-      tabsHost.appendChild(renderTabSection(group, "inprogress", "In progress", inProgress, canDrag));
-    }
-    if (done.length) {
-      tabsHost.appendChild(renderTabSection(group, "done", "Done", done, false));
-    }
+    // Both headers always render when the group has tabs, even at zero — they
+    // are the drop targets for changing a tab's state, and a target that only
+    // appears once you've already ticked something is no use.
+    tabsHost.appendChild(renderTabSection(group, "inprogress", "In progress", inProgress, canDrag));
+    tabsHost.appendChild(renderTabSection(group, "done", "Done", done, canDrag));
   }
 
-  // Right: detail pane for the selected (or hovered) tab
-  renderDetailPane(group);
+  // Repaint the panel whenever it's on screen — pinned it's always on screen.
+  if (selectedTabId || (drawerPinned && pinFits())) renderDetailPane(group);
 
-  // Left: controls always; the Info panel (schedule + stats) only when it's
-  // the visible tab — rendering stats walks every tab's cached preview, so
-  // doing it on every action while hidden is pure waste.
+  applyDetailView(group);
+  if (isBoard()) await renderBoard();
+
   renderControlsCard(group);
-  if (isInfoVisible()) renderInfoPanel(group);
+  renderSidebar();
+  // Schedule + stats walk every tab's cached preview, so they render only while
+  // the settings panel is expanded.
+  if (isSettingsOpen()) renderInfoPanel(group);
 }
 
 /**
- * Whether the Info left-tab panel is currently shown.
- * @returns {boolean}
- */
-function isInfoVisible() {
-  const panel = document.querySelector('.ltab-panel[data-panel="info"]');
-  return !!panel && panel.classList.contains("is-active");
-}
-
-/**
- * Render the Info panel's contents (reminder schedule + stats).
+ * Render the settings panel's read-only halves (reminder schedule + stats).
  * @param {import("../lib/models.js").TabGroup} group The group.
  * @returns {void}
  */
 function renderInfoPanel(group) {
   renderScheduleCard(group);
   renderStatsCard(group);
+}
+
+/**
+ * Fill the repeat dropdown and select the group's current cycle.
+ * @param {string} current The group's repeat key.
+ * @returns {void}
+ */
+function buildRepeatSelect(current) {
+  const select = document.getElementById("m-repeat");
+  select.innerHTML = "";
+  for (const r of Object.values(REPEATS)) {
+    const opt = document.createElement("option");
+    opt.value = r.key;
+    opt.textContent = r.label;
+    select.appendChild(opt);
+  }
+  select.value = REPEATS[current] ? current : "none";
 }
 
 /**
@@ -376,14 +2200,24 @@ function buildSwatches() {
   const wrap = document.getElementById("m-colors");
   wrap.innerHTML = "";
   GROUP_COLORS.forEach((c) => {
-    const el = document.createElement("div");
+    // A button, not a div: the color choice has to be reachable by keyboard.
+    const el = document.createElement("button");
+    el.type = "button";
     el.className = "swatch" + (c.key === edit.color ? " is-active" : "");
     el.style.background = c.hex;
     el.title = c.key;
-    el.addEventListener("click", () => {
+    el.setAttribute("aria-label", `${c.key} group color`);
+    el.setAttribute("aria-pressed", String(c.key === edit.color));
+    // Direct manipulation: picking a colour from the popover applies it now
+    // rather than waiting for a Save button on a panel you may not have open.
+    el.addEventListener("click", async () => {
       edit.color = c.key;
-      wrap.querySelectorAll(".swatch").forEach((s) => s.classList.remove("is-active"));
-      el.classList.add("is-active");
+      closeAnyPopover();
+      const group = await loadGroup();
+      if (!group) return;
+      group.color = c.key;
+      await upsertGroup(group);
+      await render();
     });
     wrap.appendChild(el);
   });
@@ -480,7 +2314,6 @@ async function saveEdits() {
   // Flush any tag text the user typed but didn't commit before hitting Save.
   addTagFromInput(document.getElementById("m-tag-input"));
 
-  const name = document.getElementById("m-name").value.trim() || group.name;
   const deadlineStr = document.getElementById("m-deadline").value;
   const count = Math.max(COUNT_MIN, Math.min(COUNT_MAX, Number(document.getElementById("m-count").value) || 0));
   const newDeadline = deadlineStr ? new Date(deadlineStr).getTime() : null;
@@ -488,12 +2321,20 @@ async function saveEdits() {
   const deadlineChanged = newDeadline !== group.deadline;
   const reminderChanged = count !== group.reminderCount || edit.mode !== group.reminderMode;
 
-  group.name = name;
   group.color = edit.color;
   group.deadline = newDeadline;
   group.reminderCount = count;
   group.reminderMode = edit.mode;
   group.tags = [...edit.tags];
+  group.followNavigation = document.getElementById("m-follow").checked;
+
+  const repeat = document.getElementById("m-repeat").value;
+  // Starting a cycle now anchors it to today, so a group set to "weekly" on a
+  // Thursday resets on Thursdays rather than from whenever it was created.
+  if (repeat !== group.repeat) {
+    group.repeat = repeat;
+    group.lastResetAt = repeat === "none" ? null : Date.now();
+  }
   await upsertGroup(group);
 
   if (deadlineChanged || reminderChanged) {
@@ -527,10 +2368,9 @@ function renderTabCard(group, tab, draggable) {
     (tab.done ? " done" : "") +
     (tab.id === selectedTabId ? " is-selected" : "");
   card.addEventListener("click", () => selectTab(tab.id));
-  card.addEventListener("mouseenter", () => previewTab(tab.id));
-  card.addEventListener("mouseleave", () => previewTab(null));
 
-  if (draggable) wireDrag(card, group, tab);
+  wireDragSource(card, tab);
+  if (draggable) wireReorderTarget(card, group, tab);
 
   const check = document.createElement("input");
   check.type = "checkbox";
@@ -558,7 +2398,13 @@ function renderTabCard(group, tab, draggable) {
   const meta = [];
   if (host) meta.push(`<span class="tab-card-host">${escapeHtml(host)}</span>`);
   meta.push(`<span>Saved ${relativeTime(tab.addedAt)}</span>`);
-  if (tab.lastOpenedAt) meta.push(`<span>Opened ${relativeTime(tab.lastOpenedAt)}</span>`);
+  // A followed tab's last open and last follow are the same moment, so show the
+  // more informative of the two rather than both.
+  if (tab.syncedAt) {
+    meta.push(`<span class="tab-card-followed">Followed ${relativeTime(tab.syncedAt)}</span>`);
+  } else if (tab.lastOpenedAt) {
+    meta.push(`<span>Opened ${relativeTime(tab.lastOpenedAt)}</span>`);
+  }
   const noteBadge = (tab.note ?? "").trim()
     ? `<span class="tab-card-note" title="Has a note"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>`
     : "";
@@ -566,7 +2412,8 @@ function renderTabCard(group, tab, draggable) {
     // Minimal: title only (least height); full metadata lives in the tooltip.
     body.innerHTML = `<div class="tab-card-title">${escapeHtml(tab.title)}</div>`;
     const metaPlain = [host, `Saved ${relativeTime(tab.addedAt)}`,
-      tab.lastOpenedAt ? `Opened ${relativeTime(tab.lastOpenedAt)}` : ""].filter(Boolean).join(" · ");
+      tab.syncedAt ? `Followed ${relativeTime(tab.syncedAt)}`
+        : tab.lastOpenedAt ? `Opened ${relativeTime(tab.lastOpenedAt)}` : ""].filter(Boolean).join(" · ");
     card.title = `${tab.title}\n${metaPlain}`;
   } else {
     body.innerHTML = `
@@ -652,7 +2499,12 @@ function tabCardFavicon(tab) {
 function renderTabSection(group, key, label, tabs, draggable) {
   const section = document.createElement("section");
   section.className = "tab-section";
-  if (localStorage.getItem(`tabbit-tabsec-${key}`) === "1") section.classList.add("is-collapsed");
+  // Done starts folded: it's a record, not a workspace. Giving it a permanent
+  // half of the page (a kanban column) would spend the width the in-progress
+  // list just gained on the content you read least.
+  const stored = localStorage.getItem(`tabbit-tabsec-${key}`);
+  const collapsed = stored === null ? key === "done" : stored === "1";
+  if (collapsed) section.classList.add("is-collapsed");
 
   const head = document.createElement("button");
   head.type = "button";
@@ -662,10 +2514,14 @@ function renderTabSection(group, key, label, tabs, draggable) {
     `<span class="tab-section-label">${label}</span>` +
     `<span class="tab-section-count mono">${tabs.length}</span>`;
   head.addEventListener("click", () => {
-    const collapsed = !section.classList.contains("is-collapsed");
-    section.classList.toggle("is-collapsed", collapsed);
-    localStorage.setItem(`tabbit-tabsec-${key}`, collapsed ? "1" : "0");
+    const nowCollapsed = !section.classList.contains("is-collapsed");
+    section.classList.toggle("is-collapsed", nowCollapsed);
+    localStorage.setItem(`tabbit-tabsec-${key}`, nowCollapsed ? "1" : "0");
   });
+
+  // Dropping a card on a section header moves it between states — the one
+  // kanban gesture worth having, without paying for a kanban column.
+  wireSectionDrop(head, group, key === "done");
 
   const body = document.createElement("div");
   body.className = "tab-section-body";
@@ -676,13 +2532,40 @@ function renderTabSection(group, key, label, tabs, draggable) {
 }
 
 /**
- * Wire HTML5 drag-and-drop reordering onto a tab card.
- * @param {HTMLElement} card The card element.
+ * Let a section header accept a dragged tab card, marking it done (or not).
+ * @param {HTMLElement} head The section header element.
  * @param {import("../lib/models.js").TabGroup} group The owning group.
+ * @param {boolean} done The state a tab dropped here should take.
+ * @returns {void}
+ */
+function wireSectionDrop(head, group, done) {
+  head.addEventListener("dragover", (e) => {
+    if (dragTabId === null) return;
+    const tab = group.tabs.find((t) => t.id === dragTabId);
+    if (!tab || tab.done === done) return;   // already in this state
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    head.classList.add("is-drop-target");
+  });
+  head.addEventListener("dragleave", () => head.classList.remove("is-drop-target"));
+  head.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    head.classList.remove("is-drop-target");
+    const tab = group.tabs.find((t) => t.id === dragTabId);
+    if (!tab || tab.done === done) return;
+    await setTabDone(group, tab, done);
+  });
+}
+
+/**
+ * Make a card draggable. Every card is a drag *source*, even done ones, so a
+ * tab can always be dragged onto a section header to change its state — only
+ * reordering is restricted to the in-progress list in manual order.
+ * @param {HTMLElement} card The card element.
  * @param {import("../lib/models.js").SavedTab} tab The card's tab.
  * @returns {void}
  */
-function wireDrag(card, group, tab) {
+function wireDragSource(card, tab) {
   card.draggable = true;
 
   card.addEventListener("dragstart", (e) => {
@@ -697,8 +2580,20 @@ function wireDrag(card, group, tab) {
     document.querySelectorAll(".tab-card").forEach((c) =>
       c.classList.remove("dragging", "drop-before", "drop-after")
     );
+    document.querySelectorAll(".tab-section-head").forEach((h) =>
+      h.classList.remove("is-drop-target")
+    );
   });
+}
 
+/**
+ * Let a card accept another card dropped on it, to reorder.
+ * @param {HTMLElement} card The card element.
+ * @param {import("../lib/models.js").TabGroup} group The owning group.
+ * @param {import("../lib/models.js").SavedTab} tab The card's tab.
+ * @returns {void}
+ */
+function wireReorderTarget(card, group, tab) {
   card.addEventListener("dragover", (e) => {
     if (dragTabId === null || dragTabId === tab.id) return;
     e.preventDefault();
@@ -758,51 +2653,114 @@ function moveTabKeyboard(group, tab, dir) {
 }
 
 /**
- * Lock a tab in as the current selection (click). Updates the highlight in
- * the middle column and repaints the detail pane.
- * @param {string} tabId The tab id to select.
+ * Open the detail drawer for a tab. Selection is now an explicit act rather
+ * than a hover side-effect: the drawer covers part of the list, so it appears
+ * only when asked for and leaves on Escape.
+ * @param {string} tabId The tab id to open.
  * @returns {Promise<void>}
  */
 async function selectTab(tabId) {
   selectedTabId = tabId;
-  hoveredTabId = null;
   const group = await loadGroup();
   if (!group) return;
-  // Re-highlight in the middle column using the sorted view order.
-  const order = sortedTabs(group);
-  const cards = document.querySelectorAll(".tab-card");
-  cards.forEach((el, i) => el.classList.toggle("is-selected", order[i]?.id === tabId));
+
+  document.querySelectorAll(".tab-card").forEach((el) => {
+    el.classList.toggle("is-selected", el.dataset.tabId === tabId);
+  });
+  const pinned = drawerPinned && pinFits();
+  document.getElementById("m-drawer").hidden = false;
+  document.getElementById("m-scrim").hidden = pinned;
   renderDetailPane(group);
+  // Only steal focus when the panel is an overlay; a pinned panel is furniture
+  // and shouldn't yank focus out of the list every time you click a card.
+  if (!pinned) document.getElementById("m-drawer-close").focus();
 }
 
 /**
- * Show a transient preview of a tab in the detail pane on hover. Pass null on
- * mouseleave to revert to the locked selection.
- * @param {string|null} tabId The tab id to preview, or null to revert.
- * @returns {Promise<void>}
+ * Drop the selection. Pinned, the panel stays put and shows its empty state;
+ * unpinned, it goes away entirely.
+ * @returns {void}
  */
-async function previewTab(tabId) {
-  if (hoveredTabId === tabId) return;
-  // Don't yank the pane away if the user is mid-edit in the note textarea.
-  const note = document.querySelector(".detail-note");
-  if (note && document.activeElement === note) return;
-  // Hovering the already-selected tab is a no-op (avoids needless re-render).
-  if (tabId === selectedTabId && hoveredTabId === null) return;
-  hoveredTabId = tabId;
-  const group = await loadGroup();
-  if (!group) return;
-  renderDetailPane(group);
+function closeDrawer() {
+  selectedTabId = null;
+  const pinned = drawerPinned && pinFits();
+  document.getElementById("m-drawer").hidden = !pinned;
+  document.getElementById("m-scrim").hidden = true;
+  document.getElementById("m-detail-empty").hidden = !pinned;
+  document.getElementById("m-detail-content").innerHTML = "";
+  document.querySelectorAll(".tab-card.is-selected")
+    .forEach((el) => el.classList.remove("is-selected"));
 }
 
 /**
- * The tab whose details should currently fill the right pane: hover wins over
- * click, click wins over nothing.
+ * Narrowest window where a pinned 400px panel still leaves the list usable.
+ * Below this, pinning would squeeze the tab list to a single cramped column,
+ * so the panel falls back to overlaying regardless of the saved preference.
+ */
+const PIN_MIN_WIDTH = 900;
+
+/** Whether the pinned layout fits the current window. */
+function pinFits() {
+  return window.innerWidth >= PIN_MIN_WIDTH;
+}
+
+/**
+ * Pin the detail panel open as a column, or let it go back to overlaying. The
+ * preference is remembered even when the window is too narrow to honour it.
+ * @param {boolean} [pin] Force a state; omit to toggle.
+ * @returns {void}
+ */
+function setDrawerPinned(pin) {
+  drawerPinned = pin ?? !drawerPinned;
+  localStorage.setItem("tabbit-drawer-pinned", drawerPinned ? "1" : "0");
+  applyDrawerMode();
+}
+
+/**
+ * Apply the effective drawer mode: the saved preference, downgraded to an
+ * overlay when the window can't afford a column.
+ * @returns {void}
+ */
+function applyDrawerMode() {
+  // The board has no selected tab and no per-tab detail to show, so the panel
+  // steps aside rather than sitting there as a 400px "select a tab" the board
+  // can never satisfy. The pin preference is kept for the group views.
+  const pinned = drawerPinned && pinFits() && !isBoard();
+  const drawer = document.getElementById("m-drawer");
+  const pinBtn = document.getElementById("m-drawer-pin");
+
+  drawer.classList.toggle("is-pinned", pinned);
+  pinBtn.setAttribute("aria-pressed", String(drawerPinned));
+  pinBtn.classList.toggle("is-active", drawerPinned && !pinned);
+  pinBtn.title = !pinFits()
+    ? "Pinning needs a wider window"
+    : drawerPinned ? "Unpin — let the panel overlay again" : "Keep this panel open";
+
+  if (isBoard()) {
+    drawer.hidden = true;
+    document.getElementById("m-scrim").hidden = true;
+    document.getElementById("m-detail-empty").hidden = true;
+    return;
+  }
+
+  if (pinned) {
+    drawer.hidden = false;
+    document.getElementById("m-scrim").hidden = true;
+    document.getElementById("m-detail-empty").hidden = !!selectedTabId;
+  } else if (!selectedTabId) {
+    drawer.hidden = true;
+    document.getElementById("m-scrim").hidden = true;
+    document.getElementById("m-detail-empty").hidden = true;
+  }
+}
+
+/**
+ * The tab the drawer is showing, if any.
  * @param {import("../lib/models.js").TabGroup} group The group.
  * @returns {import("../lib/models.js").SavedTab|null}
  */
 function displayedTab(group) {
-  const id = hoveredTabId ?? selectedTabId;
-  return id ? group.tabs.find((t) => t.id === id) ?? null : null;
+  return selectedTabId ? group.tabs.find((t) => t.id === selectedTabId) ?? null : null;
 }
 
 /**
@@ -936,19 +2894,14 @@ function normalizeUrl(url) {
  * @returns {void}
  */
 function renderDetailPane(group) {
-  const empty = document.getElementById("m-detail-empty");
   const content = document.getElementById("m-detail-content");
   const tab = displayedTab(group);
 
   if (!tab) {
-    empty.hidden = false;
-    content.hidden = true;
-    content.innerHTML = "";
+    closeDrawer();
     return;
   }
-
-  empty.hidden = true;
-  content.hidden = false;
+  document.getElementById("m-detail-empty").hidden = true;
   content.innerHTML = "";
 
   // Big preview
@@ -976,6 +2929,9 @@ function renderDetailPane(group) {
   url.textContent = tab.url.length > 100 ? `${tab.url.slice(0, 100)}…` : tab.url;
   url.title = tab.url;
   content.appendChild(url);
+
+  // When following has moved this link, say so and offer the way back.
+  if (tab.originalUrl) content.appendChild(renderFollowedNotice(group, tab));
 
   // Note (auto-resizing)
   const noteLabel = document.createElement("div");
@@ -1027,6 +2983,87 @@ function renderDetailPane(group) {
 
   actions.append(open, remove);
   content.appendChild(actions);
+}
+
+/**
+ * Build the "this link moved" notice for a tab that follow-navigation has
+ * rewritten: where it started, when it moved, and the way back.
+ * @param {import("../lib/models.js").TabGroup} group The owning group.
+ * @param {import("../lib/models.js").SavedTab} tab The followed tab.
+ * @returns {HTMLElement} The notice element.
+ */
+function renderFollowedNotice(group, tab) {
+  const box = document.createElement("div");
+  box.className = "detail-followed";
+
+  const lead = tab.syncedAt
+    ? `Followed ${relativeTime(tab.syncedAt)} · originally`
+    : "Originally";
+  const original = tab.originalUrl.length > 80
+    ? `${tab.originalUrl.slice(0, 80)}…`
+    : tab.originalUrl;
+
+  const text = document.createElement("div");
+  text.className = "detail-followed-text";
+  text.innerHTML = `
+    <span>${escapeHtml(lead)}</span>
+    <span class="detail-followed-url" title="${escapeHtml(tab.originalUrl)}">${escapeHtml(original)}</span>
+  `;
+
+  const revert = document.createElement("button");
+  revert.className = "detail-followed-revert";
+  revert.textContent = "Revert";
+  revert.title = "Put the original link back";
+  revert.addEventListener("click", () => revertFollow(group, tab));
+
+  box.append(text, revert);
+  return box;
+}
+
+/**
+ * Put a followed tab back to the link it was originally saved with. The page it
+ * had moved to is only a click away again, so this offers an undo rather than a
+ * confirm.
+ * @param {import("../lib/models.js").TabGroup} group The owning group.
+ * @param {import("../lib/models.js").SavedTab} tab The followed tab.
+ * @returns {Promise<void>}
+ */
+async function revertFollow(group, tab) {
+  if (!tab.originalUrl) return;
+  // Snapshot where following had got to, so Undo can put it back verbatim.
+  const followed = {
+    url: tab.url,
+    title: tab.title,
+    previewKey: tab.previewKey,
+    syncedAt: tab.syncedAt,
+    originalUrl: tab.originalUrl,
+    originalTitle: tab.originalTitle,
+  };
+
+  tab.url = tab.originalUrl;
+  tab.title = tab.originalTitle ?? tab.title;
+  tab.previewKey = previewKeyForUrl(tab.url);
+  tab.originalUrl = null;
+  tab.originalTitle = null;
+  tab.syncedAt = null;
+
+  await pinPreviews([tab.previewKey]);
+  await unpinPreviews([followed.previewKey]);
+  await upsertGroup(group);
+  await render();
+
+  showToast("Reverted to the original link", {
+    actionLabel: "Undo",
+    onAction: async () => {
+      const fresh = await loadGroup();
+      const target = fresh?.tabs.find((t) => t.id === tab.id);
+      if (!target) return;
+      Object.assign(target, followed);
+      await pinPreviews([followed.previewKey]);
+      await upsertGroup(fresh);
+      await render();
+    },
+  });
 }
 
 /**
@@ -1289,9 +3326,7 @@ async function renderStatsCard(group) {
  * @returns {void}
  */
 function renderControlsCard(group) {
-  const pinBtn = document.getElementById("m-pin-toggle");
-  pinBtn.classList.toggle("is-active", !!group.pinned);
-  document.getElementById("m-pin-label").textContent = group.pinned ? "Pinned" : "Pin group";
+  document.getElementById("m-pin-label").textContent = group.pinned ? "Unpin group" : "Pin group";
   // Sort dropdown is user-controlled state; only sync if it drifted.
   const select = document.getElementById("m-sort");
   if (select.value !== sortMode) select.value = sortMode;
@@ -1306,6 +3341,7 @@ async function togglePin() {
   if (!group) return;
   group.pinned = !group.pinned;
   await upsertGroup(group);
+  closeAnyPopover();
   await render();
 }
 
@@ -1323,43 +3359,6 @@ async function markAllDone() {
   // Order doesn't change in this bulk path — every tab is now "done", so
   // re-sorting to push done-tabs to the end would be a no-op.
   await upsertGroup(group);
-  await render();
-}
-
-/**
- * Add a tab to the group from the quick-add URL field.
- * @returns {Promise<void>}
- */
-async function addTab() {
-  const input = document.getElementById("m-add-url");
-  const url = input.value.trim();
-  if (!url) return;
-  let parsed;
-  try { parsed = new URL(url); } catch {
-    flashButton("m-add-btn", "Invalid URL");
-    return;
-  }
-  const group = await loadGroup();
-  if (!group) return;
-  // Seed with the hostname so the card looks clean immediately; the real page
-  // title is fetched below and fills in once it arrives.
-  const tab = createSavedTab({ url: parsed.href, title: parsed.hostname, favIconUrl: "" });
-  tab.previewKey = previewKeyForUrl(parsed.href);
-  group.tabs.push(tab);
-  await upsertGroup(group);
-  input.value = "";
-  selectedTabId = tab.id;
-  await render();
-  input.focus(); // keep the row open so several tabs can be added in a row
-
-  const title = await fetchPageTitle(parsed.href);
-  if (!title) return;
-  // Re-read the group: the user may have edited it while the fetch was inflight.
-  const fresh = await loadGroup();
-  const saved = fresh?.tabs.find((t) => t.id === tab.id);
-  if (!saved) return;
-  saved.title = title;
-  await upsertGroup(fresh);
   await render();
 }
 
@@ -1421,11 +3420,30 @@ async function setTabDone(group, tab, checked) {
  * @returns {Promise<void>}
  */
 async function openTab(group, tab) {
-  chrome.tabs.create({ url: tab.url, active: false });
+  await openTrackedTabs(group, [tab]);
   tab.lastOpenedAt = Date.now();
   group.lastOpenedAt = Date.now();
   await upsertGroup(group);
   await render();
+}
+
+/**
+ * Open the next tab you haven't finished, rather than all of them. For a group
+ * you work through in order — chapters, a course, a reading queue — this is the
+ * action you actually want; "Open all" is the bulk case.
+ * @returns {Promise<void>}
+ */
+async function continueReading() {
+  const group = await loadGroup();
+  if (!group) return;
+  const tab = nextUndoneTab(group);
+  if (!tab) {
+    showToast("Every tab in this group is done");
+    return;
+  }
+  await openTab(group, tab);
+  // Put the drawer on the tab that just opened, so its note is right there.
+  await selectTab(tab.id);
 }
 
 /**
@@ -1436,10 +3454,8 @@ async function openAll() {
   const group = await loadGroup();
   if (!group) return;
   const now = Date.now();
-  for (const tab of group.tabs) {
-    chrome.tabs.create({ url: tab.url, active: false });
-    tab.lastOpenedAt = now;
-  }
+  await openTrackedTabs(group, group.tabs);
+  for (const tab of group.tabs) tab.lastOpenedAt = now;
   group.lastOpenedAt = now;
   await upsertGroup(group);
   window.close();
@@ -1483,7 +3499,18 @@ async function removeGroup() {
   await chrome.runtime.sendMessage({ type: "CLEAR_REMINDERS", groupId: group.id });
   await unpinPreviews(group.tabs.map((t) => t.previewKey).filter(Boolean));
   await deleteGroup(group.id);
-  window.close();
+
+  // With a sidebar there is somewhere to land: fall through to the next group
+  // rather than closing the page out from under the user.
+  const remaining = await getGroups();
+  const next = remaining.find((g) => !g.archived) ?? remaining[0];
+  if (!next) {
+    window.close();
+    return;
+  }
+  GROUP_ID = null;          // so switchGroup doesn't treat it as a no-op
+  await switchGroup(next.id);
+  showToast(`Deleted "${group.name}"`);
 }
 
 // ============================================================
@@ -1670,7 +3697,8 @@ function onDeleteClick() {
   const btn = document.getElementById("m-delete");
   if (!deleteArmed) {
     deleteArmed = true;
-    btn.textContent = "Confirm delete";
+    // Only the label changes — the button also holds an icon.
+    btn.querySelector("span").textContent = "Confirm delete";
     btn.classList.add("is-armed");
     deleteArmTimer = setTimeout(disarmDelete, 3000);
     return;
@@ -1686,7 +3714,8 @@ function onDeleteClick() {
 function disarmDelete() {
   deleteArmed = false;
   const btn = document.getElementById("m-delete");
-  btn.textContent = "Delete group";
+  if (!btn) return;
+  btn.querySelector("span").textContent = "Delete group";
   btn.classList.remove("is-armed");
 }
 

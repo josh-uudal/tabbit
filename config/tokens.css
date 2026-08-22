@@ -3,11 +3,58 @@
    The single source of truth for the look of every UI surface.
    Import this at the top of popup.css, options.css, etc.
 
-   NOTE: In production, self-host Geist instead of this remote
-   @import (see PLAN.md -> Notes). Fine for development.
+   Fonts are self-hosted under assets/fonts/. They used to come
+   from Google Fonts, which meant every popup open announced
+   itself to a third party and the type fell back offline —
+   neither acceptable in an extension that otherwise makes no
+   network requests at all.
+
+   Both faces are VARIABLE, so one file per subset covers every
+   weight: `font-weight: 100 900` tells the browser it may
+   interpolate rather than synthesise a fake bold. The paths are
+   relative to this file, which is where CSS resolves url() from.
    ============================================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap');
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/geist-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/geist-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/geist-mono-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/geist-mono-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
 
 :root {
   /* Tell the browser this is a dark UI: native form controls, the date
@@ -24,17 +71,28 @@
   --border:        #1E1E22; /* default divider */
   --border-strong: #2A2A30; /* emphasis / hover */
 
-  /* --- Text --- */
+  /* --- Text ---
+     Contrast against --bg-base / --bg-card (WCAG needs 4.5 for body text,
+     3.0 for large or non-text). Keep every value here at or above those
+     floors — these four are applied ~90 times, so a token that's too dark
+     makes whole screens unreadable at once.
+       primary   15.9 / 13.6   secondary  7.1 / 6.0
+       tertiary   5.7 /  4.9   faint      3.9 / 3.3  (decoration only) */
   --text-primary:   #E8E8EA;
   --text-secondary: #9B9BA5;
-  --text-tertiary:  #6B6B75;
-  --text-faint:     #4A4A52;
+  --text-tertiary:  #8A8A94;
+  /* Below body-text AA on purpose: separators, placeholders, disabled marks.
+     Never put words the user needs to read on this. */
+  --text-faint:     #6E6E78;
 
   /* --- Accent (indigo) --- */
-  --accent:      #6366F1;
+  --accent:      #6366F1;   /* fills and borders */
   --accent-dim:  #4F52D6;
   --accent-soft: #6366F133;  /* 20% alpha — focus rings, selected-row tint */
   --on-accent:   #FFFFFF;   /* text/icons placed on the accent */
+  /* The accent is only 3.7:1 on a card, so accent-colored TEXT gets a lighter
+     tint (5.7:1). Fills keep --accent; words use this. */
+  --accent-text: #8B8DF7;
 
   /* --- Semantic status --- */
   --success: #4ECB8D;
@@ -98,8 +156,44 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
 }
 
 /* ============================================================
-   Custom checkbox — rounded square, fills with accent when checked.
+   Toggle switch — an on/off control for a single boolean.
+   Markup:
+     <span class="switch">
+       <input type="checkbox" id="…" />
+       <span class="switch-track"><span class="switch-thumb"></span></span>
+     </span>
+   Pair it with a <label for> so the whole row is clickable.
+   ============================================================ */
+.switch { position: relative; flex: none; display: inline-flex; }
+.switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.switch-track {
+  width: 34px; height: 20px; border-radius: 999px;
+  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  display: flex; align-items: center; padding: 2px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.switch-thumb {
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--text-tertiary);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.switch input:checked + .switch-track { background: var(--accent); border-color: var(--accent); }
+.switch input:checked + .switch-track .switch-thumb { transform: translateX(14px); background: var(--on-accent); }
+.switch input:focus-visible + .switch-track { box-shadow: 0 0 0 3px var(--accent-soft); }
+.switch input:disabled { cursor: default; }
+
+/* ============================================================
+   Custom checkbox — a sunken well that floods with accent when checked.
    Apply by adding class `check` to an <input type="checkbox">.
+
+   Unticked, the gradient reads as an empty recess rather than a flat
+   outline, so the box looks like somewhere a mark goes. Ticked, the
+   accent grows out of the middle and the tick lands just behind it —
+   one motion, rather than a square snapping between two states.
+
+   The recess is a background gradient and not an inset shadow on
+   purpose: box-shadow here belongs to the callers, which use it for
+   focus rings and for the persistent accent halo on a tab card.
    ============================================================ */
 input[type="checkbox"].check {
   appearance: none;
@@ -107,11 +201,24 @@ input[type="checkbox"].check {
   width: 16px; height: 16px;
   border: 1.5px solid var(--border-strong);
   border-radius: 4px;
-  background: var(--bg-card);
+  background: var(--bg-base) linear-gradient(180deg, rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.045));
   cursor: pointer;
   position: relative;
+  /* Keeps the flood's corners inside the border's inner curve. */
+  overflow: hidden;
   flex: none;
   transition: background 0.12s ease, border-color 0.12s ease;
+}
+/* The accent fill. Sized to the padding box, so it stops at the border,
+   which changes colour alongside it rather than being painted over. */
+input[type="checkbox"].check::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transform: scale(0);
+  transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.3);
 }
 input[type="checkbox"].check:hover { border-color: var(--accent-dim); }
 input[type="checkbox"].check:focus-visible {
@@ -119,15 +226,28 @@ input[type="checkbox"].check:focus-visible {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 input[type="checkbox"].check:checked {
-  background: var(--accent);
   border-color: var(--accent);
 }
-input[type="checkbox"].check:checked::after {
+input[type="checkbox"].check:checked::before { transform: scale(1); }
+/* Always present, scaled away when unticked — a pseudo-element created by
+   :checked has nothing to animate from, so it would pop in fully formed. */
+input[type="checkbox"].check::after {
   content: "";
   position: absolute;
   left: 4px; top: 0px;
   width: 5px; height: 10px;
   border: solid var(--on-accent);
   border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
+  transform: rotate(45deg) scale(0);
+  transition: transform 0.14s ease;
+}
+input[type="checkbox"].check:checked::after {
+  transform: rotate(45deg) scale(1);
+  transition: transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.4) 0.07s;
+}
+/* The states still differ without the motion between them. */
+@media (prefers-reduced-motion: reduce) {
+  input[type="checkbox"].check::before,
+  input[type="checkbox"].check::after,
+  input[type="checkbox"].check:checked::after { transition: none; }
 }

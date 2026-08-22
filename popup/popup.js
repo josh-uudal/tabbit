@@ -1,22 +1,22 @@
 /**
- * @file The popup shown when the toolbar icon is clicked. Renders the saved
- * group list and the create-group form; clicking a group hands off to the
- * group-detail page (see modal/modal.js) via the service worker.
+ * @file The popup shown when the toolbar icon is clicked. One view: a row of
+ * group chips over the selected group's tabs, plus the create-group form.
+ * Working through a group in depth is the detail page's job (see modal/modal.js),
+ * reached from "Expand view".
  * @module popup/popup
  */
 
-import { GROUP_COLORS, GROUP_COLOR_HEX, MODES, PREVIEW_STYLES } from "../config/constants.js";
+import { GROUP_COLORS, GROUP_COLOR_HEX, MODES } from "../config/constants.js";
 import {
   getGroups, upsertGroup, getSettings, updateSettings,
 } from "../lib/storage.js";
 import { createTabGroup, createSavedTab } from "../lib/models.js";
 import {
-  getTotalCacheBytes,
   getPreview,
   previewKeyForUrl,
   pinPreviews,
-  formatBytes,
 } from "../lib/previews.js";
+import { openTrackedTabs } from "../lib/tracking.js";
 import { formatDate, relativeTime, hostOf, escapeHtml } from "../lib/format.js";
 
 /**
@@ -29,70 +29,161 @@ const form = {
   openTabs: [],
 };
 
+/**
+ * Breathing room left under an open popover when the popup is held open to
+ * fit it, so the menu never sits flush against the window's bottom edge.
+ */
+const POPOVER_GUTTER = 10;
+
+/** How long the "close these tabs" confirm stays armed, in ms. */
+const CONFIRM_WINDOW = 3000;
+
+/**
+ * Whether the current form's tab selection was made by "Save window" rather
+ * than ticked by hand. Saving closes every selected tab, so a selection the
+ * user did not assemble themselves gets a confirm step before it does.
+ */
+let windowPreselected = false;
+/** Whether the create button is armed for its confirm click. */
+let createArmed = false;
+/** @type {number|undefined} Timer that disarms the create button. */
+let createArmTimer;
+
 /** @type {import("../lib/models.js").Settings} Loaded once on open. */
 let settings;
 
-/** Active tag filter for the group list, or null for "all". */
+/** Active tag filter, or null for "all". */
 let activeTagFilter = null;
 /** Whether the archived section is expanded. */
 let archivedExpanded = false;
-/** Popup layout: "list" (vertical) or "switcher" (horizontal chips + grid). */
-let viewMode = localStorage.getItem("tabbit-popup-mode") === "list" ? "list" : "switcher";
-/** The group shown in switcher mode. */
+/** The group whose tabs the switcher panel is showing. */
 let switcherGroupId = null;
 
-// Widen the popup before first paint when restoring switcher mode.
-if (viewMode === "switcher") document.documentElement.classList.add("mode-switcher");
+/**
+ * Popup layout. "list" shows every group with all of its tabs — for scanning
+ * and picking a tab when you already know what the pages are. "switcher" shows
+ * one group at a time. Both render at the same width, so switching never
+ * resizes the window under the cursor. Mirrors `settings.popupLayout`.
+ * @type {"list"|"switcher"}
+ */
+let viewMode = "list";
+
+/** Ids of groups collapsed in list view, so long lists stay scannable. */
+const collapsedGroups = new Set(
+  JSON.parse(localStorage.getItem("tabbit-collapsed-groups") || "[]")
+);
 
 /**
- * Entry point: load settings, wire controls, and render the initial list.
+ * Entry point: load settings, wire controls, and render.
  * @returns {Promise<void>}
  */
 async function init() {
   settings = await getSettings();
   form.mode = settings.defaultMode;
+  viewMode = settings.popupLayout === "switcher" ? "switcher" : "list";
 
   wireStaticControls();
   applyViewMode();
-  await refreshCacheTotal();
-  await renderActiveView();
+  await renderMain();
 }
 
+/** Labels for the header button, so the current view reads without opening it. */
+const DENSITY_LABELS = { thumb: "Thumbnails", compact: "Compact", minimal: "Minimal" };
+
 /**
- * Render whichever view matches the current mode.
- * @returns {Promise<void>}
+ * Reflect layout + density on the View button and the popover's tick marks, and
+ * swap which layout is showing. Both axes are always readable: the button says
+ * what you're looking at, the popover shows every option with the live one
+ * ticked — no cycling, no guessing what the next click gives you.
+ * @returns {void}
  */
-async function renderActiveView() {
-  if (viewMode === "switcher") await renderSwitcher();
-  else await renderGroups();
+function applyViewMode() {
+  const list = viewMode === "list";
+  document.getElementById("view-list").hidden = !list;
+  document.getElementById("view-switcher").hidden = list;
+
+  document.getElementById("view-btn-label").textContent =
+    `${list ? "List" : "Switcher"} · ${DENSITY_LABELS[settings.previewStyle] ?? "Compact"}`;
+
+  document.querySelectorAll(".view-opt[data-layout]").forEach((b) => {
+    const on = b.dataset.layout === viewMode;
+    b.classList.toggle("is-active", on);
+    b.setAttribute("aria-checked", String(on));
+  });
+  document.querySelectorAll(".view-opt[data-density]").forEach((b) => {
+    const on = b.dataset.density === settings.previewStyle;
+    b.classList.toggle("is-active", on);
+    b.setAttribute("aria-checked", String(on));
+  });
 }
 
 /**
- * Switch popup layout, persist it, and re-render.
- * @param {"list"|"switcher"} mode The mode to switch to.
+ * Switch layout, persist it, and repaint.
+ * @param {"list"|"switcher"} mode The layout to switch to.
  * @returns {Promise<void>}
  */
 async function setViewMode(mode) {
   if (mode === viewMode) return;
   viewMode = mode;
-  localStorage.setItem("tabbit-popup-mode", mode);
+  settings = await updateSettings({ popupLayout: mode });
   applyViewMode();
-  await renderActiveView();
+  await renderMain();
 }
 
 /**
- * Reflect the current mode in the toggle buttons, popup width, and which view
- * is visible (unless the create form is open).
+ * Switch tab density, persist it, and repaint.
+ * @param {"thumb"|"compact"|"minimal"} style The density to switch to.
+ * @returns {Promise<void>}
+ */
+async function setDensity(style) {
+  if (style === settings.previewStyle) return;
+  settings = await updateSettings({ previewStyle: style });
+  applyViewMode();
+  await renderMain();
+}
+
+/**
+ * Hold the popup open tall enough to show a popover.
+ *
+ * The popover is absolutely positioned, so it adds nothing to the document's
+ * height — and `.app` is a scroll container, so anything hanging past its box
+ * is clipped rather than overlaid. With a short group list `.app` is only
+ * ~140 px tall while the View popover is ~300 px, so two thirds of the menu
+ * was cut off. Reserving the height on `.app` grows the document, which is
+ * what makes the browser resize the popup window to fit.
+ *
+ * Measured rather than hardcoded so the reservation tracks the popover's real
+ * contents. Cleared on close so the popup goes back to sizing to its list.
+ * @param {HTMLElement|null} pop The open popover, or null to release.
  * @returns {void}
  */
-function applyViewMode() {
-  document.documentElement.classList.toggle("mode-switcher", viewMode === "switcher");
-  document.getElementById("mode-list").classList.toggle("is-active", viewMode === "list");
-  document.getElementById("mode-switcher").classList.toggle("is-active", viewMode === "switcher");
-  if (document.getElementById("view-create").hidden) {
-    document.getElementById("view-list").hidden = viewMode !== "list";
-    document.getElementById("view-switcher").hidden = viewMode !== "switcher";
+function reserveRoomFor(pop) {
+  const app = document.querySelector(".app");
+  if (!pop) {
+    app.style.minHeight = "";
+    return;
   }
+  // The header is sticky, so the popover hangs a fixed distance below .app's
+  // top however far the list is scrolled — no scroll offset belongs here. A
+  // long list is already taller than this and keeps its own height.
+  const needed =
+    pop.getBoundingClientRect().bottom -
+    app.getBoundingClientRect().top +
+    POPOVER_GUTTER;
+  app.style.minHeight = `${Math.ceil(needed)}px`;
+}
+
+/**
+ * Open or close the View popover.
+ * @param {boolean} [show] Force a state; omit to toggle.
+ * @returns {void}
+ */
+function toggleViewPop(show) {
+  const pop = document.getElementById("view-pop");
+  const open = show ?? pop.hidden;
+  pop.hidden = !open;
+  document.getElementById("view-btn").setAttribute("aria-expanded", String(open));
+  reserveRoomFor(open ? pop : null);
 }
 
 /**
@@ -117,10 +208,8 @@ function sortGroups(groups) {
  */
 async function openAllTabs(group) {
   const now = Date.now();
-  for (const tab of group.tabs) {
-    chrome.tabs.create({ url: tab.url, active: false });
-    tab.lastOpenedAt = now;
-  }
+  await openTrackedTabs(group, group.tabs);
+  for (const tab of group.tabs) tab.lastOpenedAt = now;
   group.lastOpenedAt = now;
   await upsertGroup(group);
   rerender();
@@ -131,61 +220,38 @@ async function openAllTabs(group) {
  * @returns {void}
  */
 function wireStaticControls() {
-  document.getElementById("new-group-btn").addEventListener("click", () => openCreateView());
   document.getElementById("save-window-btn").addEventListener("click", () => openCreateView({ preselectAll: true }));
-  document.getElementById("back-btn").addEventListener("click", showListView);
-  document.getElementById("cancel-btn").addEventListener("click", showListView);
+  document.getElementById("empty-new-btn").addEventListener("click", () => openCreateView());
+  document.getElementById("back-btn").addEventListener("click", showMainView);
+  document.getElementById("cancel-btn").addEventListener("click", showMainView);
   document.getElementById("create-btn").addEventListener("click", onCreate);
+  document.getElementById("f-tabs-all").addEventListener("click", toggleSelectAll);
+  document.getElementById("f-count-dec").addEventListener("click", () => stepCount(-1));
+  document.getElementById("f-count-inc").addEventListener("click", () => stepCount(1));
 
   document.getElementById("settings-btn").addEventListener("click", () => chrome.runtime.openOptionsPage());
 
   document.getElementById("archived-toggle").addEventListener("click", () => {
     archivedExpanded = !archivedExpanded;
-    renderGroups();
+    renderMain();
   });
 
-  document.getElementById("mode-list").addEventListener("click", () => setViewMode("list"));
-  document.getElementById("mode-switcher").addEventListener("click", () => setViewMode("switcher"));
-
-  document.getElementById("compact-btn").addEventListener("click", cyclePreviewStyle);
-  applyPreviewToggle();
+  document.getElementById("view-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleViewPop();
+  });
+  document.getElementById("view-pop").addEventListener("click", (e) => e.stopPropagation());
+  document.querySelectorAll(".view-opt[data-layout]").forEach((b) => {
+    b.addEventListener("click", () => { setViewMode(b.dataset.layout); toggleViewPop(false); });
+  });
+  document.querySelectorAll(".view-opt[data-density]").forEach((b) => {
+    b.addEventListener("click", () => { setDensity(b.dataset.density); toggleViewPop(false); });
+  });
+  document.addEventListener("click", () => toggleViewPop(false));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") toggleViewPop(false);
+  });
 }
-
-/** Tooltip text shown for each preview style. */
-const PREVIEW_STYLE_LABELS = {
-  thumb: "Previews: thumbnails (click for compact)",
-  compact: "Previews: compact (click for minimal)",
-  minimal: "Previews: minimal (click for thumbnails)",
-};
-
-/**
- * Reflect the current preview style on its header toggle button.
- * @returns {void}
- */
-function applyPreviewToggle() {
-  const btn = document.getElementById("compact-btn");
-  const style = settings.previewStyle;
-  btn.classList.toggle("is-active", style !== "thumb");
-  btn.dataset.style = style;
-  btn.title = PREVIEW_STYLE_LABELS[style] ?? PREVIEW_STYLE_LABELS.thumb;
-}
-
-/**
- * Advance the preview style to the next option (thumb → compact → minimal →
- * thumb), persist it, and repaint.
- * @returns {Promise<void>}
- */
-async function cyclePreviewStyle() {
-  const i = PREVIEW_STYLES.indexOf(settings.previewStyle);
-  const next = PREVIEW_STYLES[(i + 1) % PREVIEW_STYLES.length];
-  settings = await updateSettings({ previewStyle: next });
-  applyPreviewToggle();
-  await renderActiveView();
-}
-
-// ============================================================
-// Export / import
-// ============================================================
 
 /**
  * Ask the service worker to open the group-detail page in a new tab, then
@@ -204,12 +270,16 @@ async function openGroupDetail(groupId) {
 // ============================================================
 
 /**
- * Show the group list and hide the create form.
+ * Show the main view and hide the create form.
  * @returns {void}
  */
-function showListView() {
+function showMainView() {
+  // Leaving the form abandons any pending confirm, so it can't still be armed
+  // when the form is next opened for a different selection.
+  disarmCreate();
+  windowPreselected = false;
   document.getElementById("view-create").hidden = true;
-  applyViewMode();
+  document.getElementById("view-main").hidden = false;
 }
 
 /**
@@ -222,10 +292,17 @@ function showListView() {
 async function openCreateView({ preselectAll = false } = {}) {
   form.color = GROUP_COLORS[0].key;
   form.mode = settings.defaultMode;
+  windowPreselected = preselectAll;
+  disarmCreate();
 
   document.getElementById("f-name").value = preselectAll ? defaultWindowName() : "";
   document.getElementById("f-deadline").value = "";
-  document.getElementById("f-count").value = String(settings.defaultReminderCount);
+  // Clamped on the way in: the default comes from options, which is a separate
+  // surface and may hold a value from before these bounds existed.
+  document.getElementById("f-count").value =
+    String(Math.max(COUNT_MIN, Math.min(COUNT_MAX, settings.defaultReminderCount)));
+  syncCountStepper();
+  document.getElementById("f-follow").checked = false;
 
   buildSwatches();
   buildModeToggle();
@@ -235,8 +312,7 @@ async function openCreateView({ preselectAll = false } = {}) {
     updateTabCountLabel();
   }
 
-  document.getElementById("view-list").hidden = true;
-  document.getElementById("view-switcher").hidden = true;
+  document.getElementById("view-main").hidden = true;
   document.getElementById("view-create").hidden = false;
   document.getElementById("f-name").focus();
   document.getElementById("f-name").select();
@@ -262,17 +338,51 @@ function buildSwatches() {
   const wrap = document.getElementById("f-colors");
   wrap.innerHTML = "";
   GROUP_COLORS.forEach((c) => {
-    const el = document.createElement("div");
+    // A button, not a div: the color choice has to be reachable by keyboard.
+    const el = document.createElement("button");
+    el.type = "button";
     el.className = "swatch" + (c.key === form.color ? " is-active" : "");
     el.style.background = c.hex;
     el.title = c.key;
+    el.setAttribute("aria-label", `${c.key} group color`);
+    el.setAttribute("aria-pressed", String(c.key === form.color));
     el.addEventListener("click", () => {
       form.color = c.key;
-      wrap.querySelectorAll(".swatch").forEach((s) => s.classList.remove("is-active"));
+      wrap.querySelectorAll(".swatch").forEach((s) => {
+        s.classList.remove("is-active");
+        s.setAttribute("aria-pressed", "false");
+      });
       el.classList.add("is-active");
+      el.setAttribute("aria-pressed", "true");
     });
     wrap.appendChild(el);
   });
+}
+
+/** Reminder count bounds, mirrored by the stepper and the create clamp. */
+const COUNT_MIN = 0;
+const COUNT_MAX = 10;
+
+/**
+ * Nudge the reminder-count stepper by `delta`, clamped to [COUNT_MIN, COUNT_MAX].
+ * @param {number} delta +1 or -1.
+ * @returns {void}
+ */
+function stepCount(delta) {
+  const input = document.getElementById("f-count");
+  const next = Math.max(COUNT_MIN, Math.min(COUNT_MAX, (Number(input.value) || 0) + delta));
+  input.value = String(next);
+  syncCountStepper();
+}
+
+/**
+ * Reflect the current count in the stepper: disable +/- at the bounds.
+ * @returns {void}
+ */
+function syncCountStepper() {
+  const n = Number(document.getElementById("f-count").value) || 0;
+  document.getElementById("f-count-dec").disabled = n <= COUNT_MIN;
+  document.getElementById("f-count-inc").disabled = n >= COUNT_MAX;
 }
 
 /**
@@ -303,10 +413,27 @@ function buildModeToggle() {
  */
 async function buildTabPicker() {
   const tabs = await chrome.tabs.query({ currentWindow: true });
-  form.openTabs = tabs.filter((t) => t.url && !t.url.startsWith("chrome-extension://"));
+  // Only real web pages, matching the detail page's add-tab picker: chrome://
+  // and extension pages cannot be reopened from a saved link, so offering them
+  // would save a row that can never be restored — and "Save window" would close
+  // the tab to do it.
+  form.openTabs = tabs.filter((t) => /^https?:/.test(t.url ?? ""));
 
   const list = document.getElementById("f-tabs");
   list.innerHTML = "";
+
+  // A brand-new profile can be sitting on nothing but the new-tab page, which
+  // the filter above drops. Say so — an empty box reads as a broken picker,
+  // and the alternative is bouncing the user off "Select at least one tab."
+  if (form.openTabs.length === 0) {
+    const li = document.createElement("li");
+    li.className = "tab-row tab-row-empty";
+    li.textContent = "No saveable pages open — visit a site, then come back.";
+    list.appendChild(li);
+    updateTabCountLabel();
+    return;
+  }
+
   form.openTabs.forEach((tab) => {
     const li = document.createElement("li");
     li.className = "tab-row";
@@ -339,8 +466,56 @@ async function buildTabPicker() {
  * @returns {void}
  */
 function updateTabCountLabel() {
-  const n = document.querySelectorAll("#f-tabs input:checked").length;
+  const boxes = [...document.querySelectorAll("#f-tabs input[type=checkbox]")];
+  const n = boxes.filter((cb) => cb.checked).length;
   document.getElementById("tab-count-label").textContent = n ? `(${n} selected)` : "";
+
+  // "Select all" only reads as an offer while something is unticked.
+  const allBtn = document.getElementById("f-tabs-all");
+  allBtn.hidden = boxes.length === 0;
+  allBtn.textContent = n === boxes.length && n > 0 ? "Select none" : "Select all";
+
+  // Changing the selection invalidates a pending confirm — the button would
+  // otherwise be armed for a count the user has since changed.
+  disarmCreate();
+  syncCreateButton();
+}
+
+/**
+ * Put the consequence on the button. Saving a group closes the tabs it saves,
+ * which used to be discoverable only after the fact; the label now carries the
+ * count so the destructive half is visible before the click.
+ * @returns {void}
+ */
+function syncCreateButton() {
+  const btn = document.getElementById("create-btn");
+  if (createArmed) return;
+  const n = document.querySelectorAll("#f-tabs input:checked").length;
+  btn.textContent = n === 0 ? "Save group" : `Save & close ${n} tab${n === 1 ? "" : "s"}`;
+}
+
+/**
+ * Reset the create button out of its armed state.
+ * @returns {void}
+ */
+function disarmCreate() {
+  clearTimeout(createArmTimer);
+  createArmed = false;
+  document.getElementById("create-btn").classList.remove("is-armed");
+}
+
+/**
+ * Tick or untick every tab in the picker.
+ * @returns {void}
+ */
+function toggleSelectAll() {
+  const boxes = [...document.querySelectorAll("#f-tabs input[type=checkbox]")];
+  const selectAll = boxes.some((cb) => !cb.checked);
+  boxes.forEach((cb) => { cb.checked = selectAll; });
+  // A hand-cleared selection is the user's own, so it no longer needs the
+  // "you didn't pick these" confirm.
+  if (!selectAll) windowPreselected = false;
+  updateTabCountLabel();
 }
 
 // ============================================================
@@ -355,11 +530,30 @@ function updateTabCountLabel() {
 async function onCreate() {
   const name = document.getElementById("f-name").value.trim();
   const deadlineStr = document.getElementById("f-deadline").value;
-  const reminderCount = Number(document.getElementById("f-count").value) || 0;
+  const reminderCount = Math.max(
+    COUNT_MIN, Math.min(COUNT_MAX, Number(document.getElementById("f-count").value) || 0)
+  );
   const checked = [...document.querySelectorAll("#f-tabs input:checked")];
 
   if (!name) return flash("Give the group a name.");
   if (checked.length === 0) return flash("Select at least one tab.");
+
+  // "Save window" ticks every tab for you, so the first click on a selection
+  // the user never assembled arms the button instead of closing the window.
+  // A hand-picked selection is already deliberate — each box was a decision —
+  // and the button label states the count either way.
+  if (windowPreselected && !createArmed) {
+    const btn = document.getElementById("create-btn");
+    createArmed = true;
+    btn.textContent = `Close ${checked.length} tab${checked.length === 1 ? "" : "s"} & save?`;
+    btn.classList.add("is-armed");
+    createArmTimer = setTimeout(() => {
+      disarmCreate();
+      syncCreateButton();
+    }, CONFIRM_WINDOW);
+    return;
+  }
+  disarmCreate();
 
   const tabIds = checked.map((cb) => Number(cb.value));
   const chosenTabs = form.openTabs.filter((t) => tabIds.includes(t.id));
@@ -377,6 +571,7 @@ async function onCreate() {
     reminderMode: form.mode,
     reminderCount,
     tabs: savedTabs,
+    followNavigation: document.getElementById("f-follow").checked,
   });
 
   // Keep these tabs' previews from being evicted, then close the tabs.
@@ -390,46 +585,8 @@ async function onCreate() {
   }
 
   switcherGroupId = group.id;
-  showListView();
-  await refreshCacheTotal();
-  await renderActiveView();
-}
-
-// ============================================================
-// Render the group list
-// ============================================================
-
-/**
- * Render every stored group (pinned first, then most-recently-opened), or the
- * empty state if there are none.
- * @returns {Promise<void>}
- */
-async function renderGroups() {
-  const groups = await getGroups();
-  const active = groups.filter((g) => !g.archived);
-  const archived = groups.filter((g) => g.archived);
-
-  // Drop a stale tag filter if nothing carries that tag anymore.
-  if (activeTagFilter && !active.some((g) => g.tags.includes(activeTagFilter))) {
-    activeTagFilter = null;
-  }
-
-  renderTagFilter(active);
-
-  const wrap = document.getElementById("groups");
-  const empty = document.getElementById("empty-list");
-  wrap.innerHTML = "";
-
-  const shown = activeTagFilter
-    ? active.filter((g) => g.tags.includes(activeTagFilter))
-    : active;
-
-  empty.hidden = groups.length > 0;
-  for (const group of sortGroups(shown)) {
-    wrap.appendChild(renderGroupCard(group));
-  }
-
-  renderArchived(archived);
+  showMainView();
+  await renderMain();
 }
 
 /**
@@ -453,7 +610,7 @@ function renderTagFilter(active) {
     chip.textContent = label;
     chip.addEventListener("click", () => {
       activeTagFilter = activeTagFilter === value ? null : value;
-      renderGroups();
+      renderMain();
     });
     return chip;
   };
@@ -461,15 +618,264 @@ function renderTagFilter(active) {
   tags.forEach((t) => row.appendChild(makeChip(t, t)));
 }
 
+// ============================================================
+// The main view — group chips over the selected group's tabs
+// ============================================================
+
+/**
+ * Render whichever layout is active, plus the parts both share (tag filter,
+ * archived section, empty state).
+ * @returns {Promise<void>}
+ */
+async function renderMain() {
+  const groups = await getGroups();
+  const active = groups.filter((g) => !g.archived);
+  const archived = groups.filter((g) => g.archived);
+
+  // Drop a stale tag filter if nothing carries that tag anymore.
+  if (activeTagFilter && !active.some((g) => g.tags.includes(activeTagFilter))) {
+    activeTagFilter = null;
+  }
+  renderTagFilter(active);
+  renderArchived(archived);
+
+  const shown = sortGroups(
+    activeTagFilter ? active.filter((g) => g.tags.includes(activeTagFilter)) : active
+  );
+  document.getElementById("sw-empty").hidden = groups.length > 0;
+
+  if (viewMode === "list") renderGroupList(shown);
+  else renderSwitcher(shown, archived);
+}
+
+/**
+ * List layout: every group as a card holding all of its tabs as dense rows, so
+ * a tab can be found and opened without drilling into the detail page. Cards
+ * collapse individually when a group gets long.
+ * @param {import("../lib/models.js").TabGroup[]} shown The groups to list.
+ * @returns {void}
+ */
+function renderGroupList(shown) {
+  const wrap = document.getElementById("groups");
+  wrap.innerHTML = "";
+  for (const group of shown) wrap.appendChild(renderGroupCard(group));
+}
+
+/**
+ * Switcher layout: a row of group chips and one group's tabs with previews.
+ * Archived groups are selectable here too — picking one shows it in the same
+ * panel, with Restore in place of Archive.
+ * @param {import("../lib/models.js").TabGroup[]} shown The active groups.
+ * @param {import("../lib/models.js").TabGroup[]} archived The archived groups.
+ * @returns {void}
+ */
+function renderSwitcher(shown, archived) {
+  const chips = document.getElementById("sw-chips");
+  const panel = document.getElementById("sw-panel");
+
+  // Nothing at all: the shared empty state is showing and it carries its own
+  // "New group" button, so the chip row stays out of the way rather than
+  // offering a lone "+" above it. Anything less than fully empty still gets
+  // the trailing chip below.
+  if (shown.length === 0 && archived.length === 0) {
+    chips.innerHTML = "";
+    panel.innerHTML = "";
+    return;
+  }
+
+  // The selection may be an archived group, so fall back across both sets.
+  const selectable = [...shown, ...archived];
+  if (!selectable.some((g) => g.id === switcherGroupId)) {
+    switcherGroupId = selectable[0]?.id ?? null;
+  }
+
+  chips.innerHTML = "";
+  shown.forEach((g) => chips.appendChild(groupChip(g)));
+
+  // Trailing "+" chip: create a new group without leaving the view.
+  const add = document.createElement("button");
+  add.className = "sw-chip sw-chip-add";
+  add.title = "New group";
+  add.setAttribute("aria-label", "New group");
+  add.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`;
+  add.addEventListener("click", () => openCreateView());
+  chips.appendChild(add);
+
+  const selected = selectable.find((g) => g.id === switcherGroupId);
+  if (selected) renderSwitcherPanel(panel, selected);
+  else panel.innerHTML = "";
+}
+
+/**
+ * Build one selectable group chip.
+ * @param {import("../lib/models.js").TabGroup} g The group.
+ * @returns {HTMLElement} The chip button.
+ */
+function groupChip(g) {
+  const active = g.id === switcherGroupId;
+  const chip = document.createElement("button");
+  chip.className = "sw-chip" + (active ? " is-active" : "");
+  chip.setAttribute("aria-pressed", String(active));
+  chip.innerHTML =
+    `<span class="sw-chip-dot" style="background:${GROUP_COLOR_HEX[g.color]}"></span>` +
+    `<span class="sw-chip-name">${escapeHtml(g.name)}</span>` +
+    `<span class="sw-chip-count mono">${g.tabs.length}</span>`;
+  chip.addEventListener("click", () => { switcherGroupId = g.id; renderMain(); });
+  return chip;
+}
+
+/**
+ * Build the per-group action buttons. Both layouts call this, so a group can do
+ * the same things whichever one you are in — the layouts differ in how they
+ * show groups, not in what you are allowed to do to one. Order is fixed for the
+ * same reason: the archive button should not move when you switch view.
+ *
+ * Only `expand` differs, and only in weight: the switcher shows one group and
+ * can afford a labelled button, while a list card repeats per group and cannot.
+ * Same icon, same tooltip, same last position either way.
+ * @param {import("../lib/models.js").TabGroup} group The group to act on.
+ * @param {{labelledExpand?: boolean}} [opts] Render expand as a labelled button.
+ * @returns {HTMLButtonElement[]} The buttons, in display order.
+ */
+function groupActionButtons(group, { labelledExpand = false } = {}) {
+  const icon = (title, svg, onClick, extraClass = "") => {
+    const b = document.createElement("button");
+    b.className = `icon-btn${extraClass}`;
+    b.title = title;
+    b.setAttribute("aria-label", title);
+    b.innerHTML = svg;
+    b.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
+    return b;
+  };
+
+  const out = [];
+
+  out.push(icon(
+    "Add current tab to this group",
+    `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 8v8M8 12h8"/></svg>`,
+    () => addCurrentTabToGroup(group)
+  ));
+
+  // Pinning sorts a group to the top of the active list, which an archived
+  // group is not in — so the control has nothing to do there.
+  if (!group.archived) {
+    out.push(icon(
+      group.pinned ? "Unpin" : "Pin",
+      `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>`,
+      async () => { group.pinned = !group.pinned; await upsertGroup(group); rerender(); },
+      group.pinned ? " is-active" : ""
+    ));
+  }
+
+  out.push(group.archived
+    ? icon(
+      "Restore from archive",
+      `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6M3 13a9 9 0 1 0 3-7.7L3 8"/></svg>`,
+      () => setArchived(group, false)
+    )
+    : icon(
+      "Archive group",
+      `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></svg>`,
+      () => setArchived(group, true)
+    ));
+
+  out.push(icon(
+    "Open all tabs",
+    `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/></svg>`,
+    () => openAllTabs(group)
+  ));
+
+  const expandSvg = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>`;
+  const expand = icon("Expand view", expandSvg, () => openGroupDetail(group.id));
+  if (labelledExpand) {
+    expand.className = "sw-expand";
+    expand.innerHTML = `${expandSvg}<span>Expand view</span>`;
+  }
+  out.push(expand);
+
+  return out;
+}
+
+/**
+ * Build one group card for list view: an identity row with its controls, then
+ * every tab as a dense favicon + title row. Clicking a tab opens it; clicking
+ * the name opens the detail page. Collapsing hides just the tabs.
+ * @param {import("../lib/models.js").TabGroup} group The group.
+ * @param {{archived?: boolean}} [opts] Archived cards swap pin/archive for restore.
+ * @returns {HTMLElement} The card element.
+ */
+function renderGroupCard(group, { archived = false } = {}) {
+  const collapsed = collapsedGroups.has(group.id);
+  const card = document.createElement("div");
+  card.className = "group" + (archived ? " is-archived" : "") + (collapsed ? "" : " is-open");
+
+  const deadline = formatDeadline(group.deadline);
+  const doneCount = group.tabs.filter((t) => t.done).length;
+  const tagsHtml = group.tags.length
+    ? `<span class="group-tags">${group.tags.map((t) => `<span class="group-tag">${escapeHtml(t)}</span>`).join("")}</span>`
+    : "";
+
+  const top = document.createElement("div");
+  top.className = "group-top";
+  top.innerHTML = `
+    <div class="group-id">
+      <span class="group-color" style="background:${GROUP_COLOR_HEX[group.color]}"></span>
+      <span class="group-name" title="Open the detail page">${escapeHtml(group.name)}</span>
+      <span class="group-badge mono">${doneCount}/${group.tabs.length}</span>
+      ${tagsHtml}
+    </div>
+    <div class="group-right">
+      <span class="group-deadline mono ${deadline.tone}">${deadline.label}</span>
+    </div>
+  `;
+  top.querySelector(".group-name").addEventListener("click", () => openGroupDetail(group.id));
+
+  const right = top.querySelector(".group-right");
+
+  // Hover furniture. Five icons on every card, times every group, is a wall of
+  // buttons nobody reads — the same problem the board's columns have. They keep
+  // their width at rest so revealing them never shifts the deadline sideways;
+  // what hovering buys is quiet, not space.
+  const actions = document.createElement("div");
+  actions.className = "group-actions";
+  actions.append(...groupActionButtons(group));
+  right.appendChild(actions);
+
+  const caret = document.createElement("button");
+  caret.className = "caret icon-btn";
+  caret.title = collapsed ? "Show tabs" : "Hide tabs";
+  caret.setAttribute("aria-expanded", String(!collapsed));
+  caret.innerHTML = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`;
+  caret.addEventListener("click", () => toggleGroupCollapsed(group.id));
+  right.appendChild(caret);
+
+  card.appendChild(top);
+  if (!collapsed) card.appendChild(buildTabTiles(group, tileGridClass(), "group-tablist"));
+  return card;
+}
+
+/**
+ * Collapse or expand one group's tab list, remembering the choice.
+ * @param {string} groupId The group id.
+ * @returns {void}
+ */
+function toggleGroupCollapsed(groupId) {
+  if (collapsedGroups.has(groupId)) collapsedGroups.delete(groupId);
+  else collapsedGroups.add(groupId);
+  localStorage.setItem("tabbit-collapsed-groups", JSON.stringify([...collapsedGroups]));
+  rerender();
+}
+
 /**
  * Render the collapsible archived section, or hide it when nothing is archived.
+ * It follows whichever layout is active: cards in list view, chips in switcher.
  * @param {import("../lib/models.js").TabGroup[]} archived The archived groups.
  * @returns {void}
  */
 function renderArchived(archived) {
   const section = document.getElementById("archived-section");
   const toggle = document.getElementById("archived-toggle");
-  const list = document.getElementById("archived-groups");
+  const body = document.getElementById("archived-body");
 
   if (archived.length === 0) {
     section.hidden = true;
@@ -479,65 +885,18 @@ function renderArchived(archived) {
   document.getElementById("archived-count").textContent = String(archived.length);
   toggle.setAttribute("aria-expanded", String(archivedExpanded));
   toggle.classList.toggle("is-open", archivedExpanded);
-  list.hidden = !archivedExpanded;
+  body.hidden = !archivedExpanded;
 
-  list.innerHTML = "";
-  if (archivedExpanded) {
-    for (const group of sortGroups(archived)) {
-      list.appendChild(renderGroupCard(group, { archived: true }));
-    }
+  body.innerHTML = "";
+  if (!archivedExpanded) return;
+  const sorted = sortGroups(archived);
+  if (viewMode === "list") {
+    body.className = "";
+    sorted.forEach((g) => body.appendChild(renderGroupCard(g, { archived: true })));
+  } else {
+    body.className = "sw-chips archived-chips";
+    sorted.forEach((g) => body.appendChild(groupChip(g)));
   }
-}
-
-// ============================================================
-// Switcher view — horizontal group chips + preview grid
-// ============================================================
-
-/**
- * Render the switcher view: a row of group chips and a preview grid for the
- * selected group. Archived groups are excluded.
- * @returns {Promise<void>}
- */
-async function renderSwitcher() {
-  const groups = (await getGroups()).filter((g) => !g.archived);
-  const chips = document.getElementById("sw-chips");
-  const panel = document.getElementById("sw-panel");
-  const empty = document.getElementById("sw-empty");
-
-  if (groups.length === 0) {
-    chips.innerHTML = "";
-    panel.innerHTML = "";
-    empty.hidden = false;
-    return;
-  }
-  empty.hidden = true;
-
-  const sorted = sortGroups(groups);
-  if (!sorted.some((g) => g.id === switcherGroupId)) switcherGroupId = sorted[0].id;
-
-  chips.innerHTML = "";
-  sorted.forEach((g) => {
-    const active = g.id === switcherGroupId;
-    const chip = document.createElement("button");
-    chip.className = "sw-chip" + (active ? " is-active" : "");
-    chip.innerHTML =
-      `<span class="sw-chip-dot" style="background:${GROUP_COLOR_HEX[g.color]}"></span>` +
-      `<span class="sw-chip-name">${escapeHtml(g.name)}</span>` +
-      `<svg class="sw-chip-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${active ? "M18 15l-6-6-6 6" : "M6 9l6 6 6-6"}"/></svg>`;
-    chip.addEventListener("click", () => { switcherGroupId = g.id; renderSwitcher(); });
-    chips.appendChild(chip);
-  });
-
-  // Trailing "+" chip: create a new group without leaving the switcher.
-  const add = document.createElement("button");
-  add.className = "sw-chip sw-chip-add";
-  add.title = "New group";
-  add.setAttribute("aria-label", "New group");
-  add.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`;
-  add.addEventListener("click", () => openCreateView());
-  chips.appendChild(add);
-
-  renderSwitcherPanel(panel, sorted.find((g) => g.id === switcherGroupId));
 }
 
 /**
@@ -570,39 +929,11 @@ function renderSwitcherPanel(panel, group) {
       </div>
     </div>
   `;
+  // The panel shows one group at a time, so its actions stay put rather than
+  // waiting on hover — there is no repetition here to quieten.
   const actions = document.createElement("div");
   actions.className = "sw-head-actions";
-
-  // Add the browser's current tab straight into this group.
-  const addCurrent = document.createElement("button");
-  addCurrent.className = "icon-btn";
-  addCurrent.title = "Add current tab to this group";
-  addCurrent.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 8v8M8 12h8"/></svg>`;
-  addCurrent.addEventListener("click", () => addCurrentTabToGroup(group));
-
-  // Pin / archive mirror the list-view card controls.
-  const pin = document.createElement("button");
-  pin.className = "icon-btn" + (group.pinned ? " active" : "");
-  pin.title = group.pinned ? "Unpin" : "Pin";
-  pin.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>`;
-  pin.addEventListener("click", async () => {
-    group.pinned = !group.pinned;
-    await upsertGroup(group);
-    rerender();
-  });
-
-  const archive = document.createElement("button");
-  archive.className = "icon-btn";
-  archive.title = "Archive group";
-  archive.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></svg>`;
-  archive.addEventListener("click", () => setArchived(group, true));
-
-  const expand = document.createElement("button");
-  expand.className = "sw-expand";
-  expand.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg><span>Expand view</span>`;
-  expand.addEventListener("click", () => openGroupDetail(group.id));
-
-  actions.append(addCurrent, pin, archive, expand);
+  actions.append(...groupActionButtons(group, { labelledExpand: true }));
   head.appendChild(actions);
   panel.appendChild(head);
 
@@ -610,13 +941,16 @@ function renderSwitcherPanel(panel, group) {
 }
 
 /**
- * The grid class string for the current preview style.
- * @returns {string}
+ * The grid class string for the chosen density. Deriving this from the group's
+ * size was tried and dropped: how much detail you want depends on whether you
+ * already know the pages, which the tab count can't tell you.
+ * @returns {string} The grid class string.
  */
 function tileGridClass() {
+  const style = settings.previewStyle;
   return "sw-tiles" +
-    (settings.previewStyle !== "thumb" ? " is-compact" : "") +
-    (settings.previewStyle === "minimal" ? " is-minimal" : "");
+    (style !== "thumb" ? " is-compact" : "") +
+    (style === "minimal" ? " is-minimal" : "");
 }
 
 /**
@@ -630,6 +964,7 @@ function tileGridClass() {
 function buildTabTiles(group, gridClass, wrapperClass = "") {
   const wrap = document.createElement("div");
   if (wrapperClass) wrap.className = wrapperClass;
+  const compact = gridClass.includes("is-compact");
 
   const active = group.tabs.filter((t) => !t.done);
   const done = group.tabs.filter((t) => t.done);
@@ -641,7 +976,7 @@ function buildTabTiles(group, gridClass, wrapperClass = "") {
   } else if (active.length === 0) {
     grid.innerHTML = `<div class="sw-tiles-empty">All tabs done.</div>`;
   } else {
-    active.forEach((tab) => grid.appendChild(renderSwitcherTile(group, tab)));
+    active.forEach((tab) => grid.appendChild(renderSwitcherTile(group, tab, compact)));
   }
   wrap.appendChild(grid);
 
@@ -664,7 +999,7 @@ function buildTabTiles(group, gridClass, wrapperClass = "") {
 
     const body = document.createElement("div");
     body.className = gridClass + " sw-done-body";
-    done.forEach((tab) => body.appendChild(renderSwitcherTile(group, tab)));
+    done.forEach((tab) => body.appendChild(renderSwitcherTile(group, tab, compact)));
 
     section.append(toggle, body);
     wrap.appendChild(section);
@@ -680,20 +1015,20 @@ function buildTabTiles(group, gridClass, wrapperClass = "") {
  * @param {import("../lib/models.js").SavedTab} tab The tab.
  * @returns {HTMLElement} The tile element.
  */
-function renderSwitcherTile(group, tab) {
+function renderSwitcherTile(group, tab, compact) {
   const tile = document.createElement("div");
   tile.className = "sw-tile" + (tab.done ? " done" : "");
   tile.title = tab.title;
-  // Stop propagation so a row works when nested inside a clickable group card.
-  tile.addEventListener("click", (e) => { e.stopPropagation(); openSwitcherTab(group, tab); });
+  tile.addEventListener("click", () => openSwitcherTab(group, tab));
 
-  // Compact / minimal modes: a favicon + title row, no image thumbnail. In
-  // minimal the meta line is hidden and instead surfaced in the row's tooltip.
-  if (settings.previewStyle !== "thumb") {
+  // Compact / minimal: a favicon + title row instead of an image thumbnail.
+  if (compact) {
     tile.classList.add("sw-tile-compact");
     const active = tab.lastOpenedAt
       ? `Last active ${relativeTime(tab.lastOpenedAt)}`
       : `Saved ${relativeTime(tab.addedAt)}`;
+    // Minimal hides the meta line (CSS) — put it in the tooltip so nothing is
+    // actually lost, just off the screen.
     if (settings.previewStyle === "minimal") {
       tile.title = `${tab.title}\n${hostOf(tab.url)} · ${active}`;
     }
@@ -768,7 +1103,7 @@ function renderSwitcherTile(group, tab) {
  * @returns {Promise<void>}
  */
 async function openSwitcherTab(group, tab) {
-  chrome.tabs.create({ url: tab.url, active: false });
+  await openTrackedTabs(group, [tab]);
   tab.lastOpenedAt = Date.now();
   group.lastOpenedAt = Date.now();
   await upsertGroup(group);
@@ -809,106 +1144,6 @@ async function toggleTabDone(group, tab, done) {
 }
 
 /**
- * Build the card element for one group: a clickable header that toggles an
- * expandable detail panel listing the group's tabs. The header also carries
- * pin and open-all controls and a done-progress count.
- * @param {import("../lib/models.js").TabGroup} group The group to render.
- * @returns {HTMLElement} The card element.
- */
-function renderGroupCard(group, { archived = false } = {}) {
-  const card = document.createElement("div");
-  card.className = "group" + (archived ? " is-archived" : "");
-
-  const deadline = formatDeadline(group.deadline);
-  const doneCount = group.tabs.filter((t) => t.done).length;
-  const tagsHtml = group.tags.length
-    ? `<span class="group-tags">${group.tags.map((t) => `<span class="group-tag">${escapeHtml(t)}</span>`).join("")}</span>`
-    : "";
-
-  const header = document.createElement("div");
-  header.className = "group-header";
-  header.innerHTML = `
-    <div class="group-top">
-      <div class="group-id">
-        <span class="group-color" style="background:${GROUP_COLOR_HEX[group.color]}"></span>
-        <span class="group-name">${escapeHtml(group.name)}</span>
-        <span class="group-badge mono">${group.tabs.length} tabs</span>
-      </div>
-      <div class="group-right">
-        <span class="group-deadline mono ${deadline.tone}">${deadline.label}</span>
-      </div>
-    </div>
-    <div class="group-meta">
-      <span class="mono">Created ${formatDate(group.createdAt)}</span>
-      ${group.deadline ? `<span>·</span><span class="mono">Due ${formatDate(group.deadline)}</span>` : ""}
-      <span>·</span><span class="group-progress mono">${doneCount} / ${group.tabs.length} done</span>
-      ${tagsHtml}
-    </div>
-  `;
-
-  // Controls live in the header. Each stops propagation so it doesn't open the
-  // modal. Archived cards swap pin/archive for a single restore button.
-  const right = header.querySelector(".group-right");
-
-  const openAll = document.createElement("button");
-  openAll.className = "icon-btn";
-  openAll.title = "Open all tabs";
-  openAll.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/></svg>`;
-  openAll.addEventListener("click", (e) => { e.stopPropagation(); openAllTabs(group); });
-
-  if (archived) {
-    const restore = document.createElement("button");
-    restore.className = "icon-btn";
-    restore.title = "Restore from archive";
-    restore.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6M3 13a9 9 0 1 0 3-7.7L3 8"/></svg>`;
-    restore.addEventListener("click", (e) => { e.stopPropagation(); setArchived(group, false); });
-    right.append(openAll, restore);
-  } else {
-    const pin = document.createElement("button");
-    pin.className = "icon-btn" + (group.pinned ? " active" : "");
-    pin.title = group.pinned ? "Unpin" : "Pin";
-    pin.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>`;
-    pin.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      group.pinned = !group.pinned;
-      await upsertGroup(group);
-      rerender();
-    });
-
-    const archive = document.createElement("button");
-    archive.className = "icon-btn";
-    archive.title = "Archive group";
-    archive.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></svg>`;
-    archive.addEventListener("click", (e) => { e.stopPropagation(); setArchived(group, true); });
-
-    right.append(pin, archive, openAll);
-  }
-
-  // Thumbnails get the collapsed preview strip; compact/minimal styles get an
-  // actual list of tab rows (favicon + title) instead.
-  if (settings.previewStyle === "thumb") {
-    header.appendChild(renderPreviewStrip(group));
-  } else {
-    header.appendChild(renderCompactTabList(group));
-  }
-  header.addEventListener("click", () => openGroupDetail(group.id));
-
-  card.append(header);
-  return card;
-}
-
-/**
- * Build a vertical list of a group's tabs as compact favicon + title rows,
- * reusing the switcher's compact tile. Used by list-view cards when the preview
- * style is "compact" or "minimal".
- * @param {import("../lib/models.js").TabGroup} group The group.
- * @returns {HTMLElement} The list container.
- */
-function renderCompactTabList(group) {
-  return buildTabTiles(group, tileGridClass(), "group-tablist");
-}
-
-/**
  * Archive or restore a group. Archiving clears its pending reminders; restoring
  * reschedules them when the deadline is still in the future.
  * @param {import("../lib/models.js").TabGroup} group The group.
@@ -928,29 +1163,6 @@ async function setArchived(group, archived) {
   }
   if (archived) archivedExpanded = true;
   rerender();
-}
-
-/**
- * Build the collapsed preview strip (up to five small thumbnails; the fifth is
- * a "+N" overflow indicator when there are more than five tabs).
- * @param {import("../lib/models.js").TabGroup} group The group to render.
- * @returns {HTMLElement} The previews container.
- */
-function renderPreviewStrip(group) {
-  const wrap = document.createElement("div");
-  wrap.className = "previews";
-  const shown = group.tabs.slice(0, 5);
-  shown.forEach((tab, i) => {
-    const cell = document.createElement("div");
-    cell.className = "preview";
-    if (i === 4 && group.tabs.length > 5) {
-      cell.innerHTML = `<span class="preview-more mono">+${group.tabs.length - 4}</span>`;
-    } else {
-      loadThumb(cell, tab);
-    }
-    wrap.appendChild(cell);
-  });
-  return wrap;
 }
 
 /**
@@ -989,25 +1201,11 @@ async function loadThumb(container, tab, onSize) {
 // ============================================================
 
 /**
- * Repaint the cache total and the group list from storage.
+ * Repaint the main view from storage.
  * @returns {Promise<void>}
  */
 async function rerender() {
-  await refreshCacheTotal();
-  await renderActiveView();
-}
-
-/**
- * Refresh the cache total shown in the header from the preview store.
- * @returns {Promise<void>}
- */
-async function refreshCacheTotal() {
-  try {
-    const bytes = await getTotalCacheBytes();
-    document.getElementById("cache-total").textContent = formatBytes(bytes);
-  } catch {
-    document.getElementById("cache-total").textContent = "0 B";
-  }
+  await renderMain();
 }
 
 /**

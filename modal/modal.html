@@ -5,37 +5,139 @@
   <link rel="stylesheet" href="modal.css" />
 </head>
 <body>
-  <div class="modal" role="dialog" aria-labelledby="m-title">
-    <header class="modal-head">
-      <div class="modal-title-wrap">
-        <span id="m-color" class="group-color"></span>
-        <h2 id="m-title" class="modal-title">Group</h2>
-        <span id="m-tabs-badge" class="group-badge mono"></span>
-      </div>
-      <button class="btn-icon" id="close-btn" title="Close (Ctrl/Cmd+W)">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+  <div class="shell">
+
+  <!-- ================= SIDEBAR: every group, always reachable ============== -->
+  <aside class="sidebar" id="m-sidebar">
+    <div class="side-top">
+      <button type="button" id="m-side-search" class="side-search">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <span>Search all groups</span>
+        <kbd class="palette-kbd" id="m-side-search-kbd">Ctrl K</kbd>
       </button>
+
+      <div class="side-actions">
+        <button type="button" id="m-new-group" class="side-action">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>New group</span>
+        </button>
+        <button type="button" id="m-save-window" class="side-action">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>
+          <span>Save this window</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="side-divider"></div>
+
+    <!-- The board is a place, not a display option: it holds an arrangement you
+         built, so it belongs in the rail beside the groups it is made of. -->
+    <nav class="side-nav" aria-label="Views">
+      <button type="button" id="m-side-board" class="side-item side-board" aria-current="false">
+        <svg class="side-board-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="16" rx="1"/></svg>
+        <span class="side-name">Board</span>
+        <span class="side-count" id="m-side-board-count"></span>
+      </button>
+    </nav>
+
+    <div class="side-head">
+      <span class="side-title">Groups</span>
+    </div>
+    <nav id="m-side-list" class="side-list" aria-label="Groups"></nav>
+  </aside>
+
+  <div class="page">
+
+    <!-- ================= HEADER: identity, status, actions ================= -->
+    <header class="head">
+      <div class="head-row">
+        <button type="button" id="m-side-toggle" class="btn-icon" title="Show or hide the group list" aria-label="Toggle group list" aria-expanded="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+        </button>
+        <!-- Narrow windows drop the rail, and the rail is where the board lives.
+             This is the same destination, reachable when it isn't on screen. -->
+        <button type="button" id="m-board-toggle" class="btn-icon board-toggle" title="Show the board" aria-label="Show the board" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="16" rx="1"/></svg>
+        </button>
+        <button type="button" id="m-color" class="group-color" title="Change colour" aria-label="Change group colour" aria-haspopup="true" aria-expanded="false"></button>
+
+        <h1 id="m-title" class="head-name" tabindex="0" role="button" title="Click to rename">Group</h1>
+        <input type="text" id="m-title-input" class="head-name-input" hidden aria-label="Group name" />
+
+        <span id="m-tabs-badge" class="group-badge mono"></span>
+
+        <div class="head-actions">
+          <button id="m-continue" class="btn-head-primary">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-14 9V3z"/></svg>
+            <span>Continue</span>
+          </button>
+          <button id="m-open-all" class="btn-head-ghost">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/></svg>
+            <span>Open all</span>
+          </button>
+          <button id="m-more" class="btn-icon" title="More actions" aria-haspopup="true" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="5" cy="12" r="0.6"/><circle cx="12" cy="12" r="0.6"/><circle cx="19" cy="12" r="0.6"/></svg>
+          </button>
+          <button class="btn-icon" id="close-btn" title="Close (Ctrl/Cmd+W)">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Status lives beside the name, not pinned to the bottom of the window -->
+      <div class="head-status">
+        <button type="button" id="m-summary" class="summary" aria-expanded="false" aria-controls="m-settings" title="Group settings">
+          <span id="m-summary-text" class="summary-text"></span>
+          <svg class="summary-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+
+        <div class="bars">
+          <div class="bar-block">
+            <div class="bar-head">
+              <span class="bar-label">Progress</span>
+              <span id="m-progress-text" class="mono"></span>
+            </div>
+            <div class="m-bar"><div id="m-bar-fill" class="m-bar-fill"></div></div>
+          </div>
+          <div class="bar-block">
+            <div class="bar-head">
+              <span id="m-time-label" class="bar-label">Time left</span>
+              <span id="m-time-text" class="mono"></span>
+            </div>
+            <div class="m-bar m-bar-time"><div id="m-time-fill" class="m-bar-fill"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Colour popover -->
+      <div id="m-color-pop" class="popover popover-color" hidden>
+        <div id="m-colors" class="swatches"></div>
+      </div>
+
+      <!-- Overflow menu -->
+      <div id="m-menu" class="popover popover-menu" hidden role="menu">
+        <button type="button" id="m-pin-toggle" class="menu-item" role="menuitem">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>
+          <span id="m-pin-label">Pin group</span>
+        </button>
+        <button type="button" id="m-mark-all" class="menu-item" role="menuitem">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+          <span>Mark all done</span>
+        </button>
+        <div class="menu-divider"></div>
+        <button type="button" id="m-delete" class="menu-item menu-danger" role="menuitem">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
+          <span>Delete group</span>
+        </button>
+      </div>
     </header>
 
-    <!-- Three columns: Edit | Tabs | Detail of selected tab -->
-    <div class="modal-body">
-      <!-- LEFT: tabbed panel (Edit / Info / Add) -->
-      <aside class="col col-left">
-        <div class="ltabs" role="tablist">
-          <button class="ltab" data-tab="edit" role="tab" aria-selected="false">Edit</button>
-          <button class="ltab is-active" data-tab="info" role="tab" aria-selected="true">Info</button>
-        </div>
+    <!-- ============ SETTINGS: collapsed until the summary is clicked ======== -->
+    <section id="m-settings" class="settings" hidden>
+      <div class="settings-grid">
 
-        <!-- Panel: Edit -->
-        <div class="ltab-panel" data-panel="edit" role="tabpanel" hidden>
-          <label class="field">
-            <span class="field-label">Name</span>
-            <input type="text" id="m-name" autocomplete="off" />
-          </label>
-          <div class="field">
-            <span class="field-label">Color</span>
-            <div id="m-colors" class="swatches"></div>
-          </div>
+        <div class="settings-col">
+          <span class="subsection-label">Schedule</span>
           <label class="field">
             <span class="field-label">Deadline <span class="optional">(optional)</span></span>
             <input type="datetime-local" id="m-deadline" class="mono" />
@@ -56,6 +158,14 @@
             <span class="field-label">Mode <span class="hint" title="Hover each mode for details">?</span></span>
             <div class="toggle toggle-modes" id="m-mode"></div>
           </div>
+          <label class="field">
+            <span class="field-label">Repeats <span class="optional">(unticks every tab)</span></span>
+            <select id="m-repeat" class="select"></select>
+          </label>
+        </div>
+
+        <div class="settings-col">
+          <span class="subsection-label">Tags &amp; behaviour</span>
           <div class="field">
             <span class="field-label">Tags <span class="optional">(optional)</span></span>
             <div class="tag-edit" id="m-tags-edit">
@@ -63,112 +173,160 @@
               <input type="text" id="m-tag-input" class="tag-input" placeholder="Add a tag…" autocomplete="off" />
             </div>
           </div>
+          <div class="field">
+            <label class="follow-row" for="m-follow">
+              <span class="follow-text">
+                <span class="follow-label">Follow navigation</span>
+                <span class="follow-desc">Reopen a tab from this group and keep browsing — the saved link moves with you, so the group remembers where you got to. Same site only, and every change can be reverted.</span>
+              </span>
+              <span class="switch">
+                <input type="checkbox" id="m-follow" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </span>
+            </label>
+          </div>
           <button id="m-save-edits" class="btn-primary m-save-btn">Save changes</button>
         </div>
 
-        <!-- Panel: Info -->
-        <div class="ltab-panel is-active" data-panel="info" role="tabpanel">
+        <div class="settings-col">
           <span class="subsection-label">Reminder schedule</span>
           <div id="m-schedule" class="schedule"></div>
-          <div class="panel-divider"></div>
+        </div>
+
+        <div class="settings-col">
           <span class="subsection-label">Stats</span>
           <dl class="stats" id="m-stats"></dl>
         </div>
 
-      </aside>
+      </div>
+    </section>
 
-      <!-- MIDDLE: Tabs list (selectable) -->
-      <main class="col col-mid">
-        <h3 class="col-title">
-          <span>Tabs</span>
-          <span class="col-title-right">
-            <span id="m-tabs-count" class="mono"></span>
-            <button type="button" id="m-style-toggle" class="col-add-btn" title="Tab list density">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
-            </button>
-            <button type="button" id="m-twocol-toggle" class="col-add-btn" title="Two-column layout">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="7" height="16" rx="1"/><rect x="14" y="4" width="7" height="16" rx="1"/></svg>
-            </button>
-            <button type="button" id="m-add-toggle" class="col-add-btn" title="Add a tab" aria-label="Add a tab">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            </button>
-          </span>
-        </h3>
-        <div class="quickadd" id="m-add-row" hidden>
-          <input type="url" id="m-add-url" placeholder="https://…" class="mono" />
-          <button id="m-add-btn" class="btn-primary">Add</button>
+    <!-- ===================== CONTENT: the tabs, full width ================== -->
+    <main class="content">
+      <div class="mid-toolbar">
+        <div class="tabs-search">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+          <input type="text" id="m-search" placeholder="Filter by title, host, or URL…" autocomplete="off" />
+          <button type="button" id="m-search-clear" class="tabs-search-clear" title="Clear" hidden>
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
         </div>
-        <div class="mid-toolbar">
-          <div class="tabs-search">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-            <input type="text" id="m-search" placeholder="Filter by title, host, or URL…" autocomplete="off" />
-            <button type="button" id="m-search-clear" class="tabs-search-clear" title="Clear" hidden>
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-            </button>
-          </div>
-          <div class="mid-controls">
-            <button id="m-pin-toggle" class="control-btn" title="Pin this group">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>
-              <span id="m-pin-label">Pin group</span>
-            </button>
-            <button id="m-mark-all" class="control-btn" title="Mark all tabs done">Mark all</button>
-            <select id="m-sort" class="select" title="Sort tabs" aria-label="Sort tabs">
-              <option value="manual">Manual order</option>
-              <option value="added-desc">Newest first</option>
-              <option value="added-asc">Oldest first</option>
-              <option value="title">Title (A–Z)</option>
-              <option value="host">Host (A–Z)</option>
-            </select>
-          </div>
+        <div class="board-add-wrap" id="m-board-add-wrap" hidden>
+          <button type="button" id="m-board-add" class="btn-head-ghost" aria-haspopup="true" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            <span>Add group</span>
+          </button>
+          <div id="m-board-add-pop" class="popover popover-menu" hidden role="menu"></div>
         </div>
-        <div id="m-dupes" class="dupe-banner" hidden></div>
-        <div id="m-tabs" class="tabs-stack"></div>
-      </main>
+        <!-- Folding is per-column, which is a click per column when what you
+             want is "park the whole board" or "show me everything". -->
+        <button type="button" id="m-board-fold" class="btn-head-ghost" hidden aria-pressed="false" title="Fold every column to a spine">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l-5 6 5 6M14 6l5 6-5 6"/></svg>
+          <span id="m-board-fold-label">Fold all</span>
+        </button>
 
-      <!-- RIGHT: Selected tab detail pane -->
-      <aside class="col col-right">
-        <div id="m-detail" class="detail-pane">
-          <div class="detail-empty" id="m-detail-empty">
-            <div class="empty-icon">
-              <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/>
-              </svg>
-            </div>
-            <p>Select a tab to see its preview, notes, and details.</p>
-          </div>
-          <div class="detail-content" id="m-detail-content" hidden></div>
+        <div class="mid-controls">
+          <span id="m-tabs-count" class="mono"></span>
+          <select id="m-sort" class="select" title="Sort tabs" aria-label="Sort tabs">
+            <option value="manual">Manual order</option>
+            <option value="added-desc">Newest first</option>
+            <option value="added-asc">Oldest first</option>
+            <option value="title">Title (A–Z)</option>
+            <option value="host">Host (A–Z)</option>
+          </select>
+          <button type="button" id="m-style-toggle" class="col-add-btn" title="Tab list density">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+          </button>
+          <button type="button" id="m-add-toggle" class="col-add-btn" title="Add tabs" aria-label="Add tabs" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
         </div>
-      </aside>
+      </div>
+
+      <div id="m-dupes" class="dupe-banner" hidden></div>
+      <div id="m-tabs" class="tabs-stack"></div>
+      <div id="m-board" class="board" hidden></div>
+    </main>
+  </div>
+
+  <!-- ====== DETAIL: an overlay drawer, or pinned open as a real column ===== -->
+  <aside id="m-drawer" class="drawer" hidden aria-label="Tab detail">
+    <div class="drawer-head">
+      <span class="drawer-title">Tab</span>
+      <div class="drawer-head-actions">
+        <button class="btn-icon" id="m-drawer-pin" title="Keep this panel open" aria-pressed="false" aria-label="Pin detail panel">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>
+        </button>
+        <button class="btn-icon" id="m-drawer-close" title="Close (Esc)" aria-label="Close detail">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="detail-empty" id="m-detail-empty" hidden>
+      <div class="empty-icon">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/></svg>
+      </div>
+      <p>Select a tab to see its preview, notes, and details.</p>
+    </div>
+    <div class="detail-content" id="m-detail-content"></div>
+  </aside>
+
+  </div>
+
+  <div id="m-scrim" class="scrim" hidden></div>
+
+  <!-- ============ COMMAND PALETTE: search every group's tabs ============== -->
+  <div id="m-palette" class="palette" hidden>
+    <div class="palette-box" role="dialog" aria-label="Search all groups">
+      <div class="palette-input-row">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input type="text" id="m-palette-input" placeholder="Search every group — title, site, link or note…" autocomplete="off" spellcheck="false" />
+        <kbd class="palette-kbd">Esc</kbd>
+      </div>
+      <div id="m-palette-results" class="palette-results"></div>
+      <div class="palette-foot">
+        <span><kbd class="palette-kbd">↑</kbd><kbd class="palette-kbd">↓</kbd> move</span>
+        <span><kbd class="palette-kbd">↵</kbd> open tab / go to group</span>
+      </div>
     </div>
   </div>
 
-  <!-- Sticky bottom dock: progress bars + group-level actions -->
-  <footer class="dock">
-    <div class="dock-inner">
-      <div class="dock-progress">
-        <div class="dock-bar-block">
-          <div class="dock-bar-head">
-            <span class="bar-label">Progress</span>
-            <span id="m-progress-text" class="mono"></span>
-          </div>
-          <div class="m-bar"><div id="m-bar-fill" class="m-bar-fill"></div></div>
-        </div>
-        <div class="dock-bar-block">
-          <div class="dock-bar-head">
-            <span id="m-time-label" class="bar-label">Time left</span>
-            <span id="m-time-text" class="mono"></span>
-          </div>
-          <div class="m-bar m-bar-time"><div id="m-time-fill" class="m-bar-fill"></div></div>
-        </div>
+  <!-- ====== ADD TABS: paste a link, or pick from what's already open ====== -->
+  <div id="m-addlinks" class="addlinks" hidden>
+    <div class="addlinks-box" role="dialog" aria-modal="true" aria-labelledby="m-addlinks-title">
+      <div class="addlinks-head">
+        <h2 class="addlinks-title" id="m-addlinks-title">Add tabs</h2>
+        <button type="button" class="btn-icon" id="m-addlinks-close" title="Close (Esc)" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
       </div>
-      <div class="dock-actions">
-        <button id="m-open-all" class="btn-openall">Open all</button>
-        <button id="m-delete" class="btn-delete">Delete group</button>
+
+      <div class="addlinks-paste">
+        <input type="url" id="m-addlinks-url" class="mono" placeholder="Paste a link…" autocomplete="off" spellcheck="false" />
+        <button type="button" class="btn-primary" id="m-addlinks-paste-btn">Add link</button>
+      </div>
+
+      <div class="addlinks-sub">
+        <span class="subsection-label">Tabs open now</span>
+        <button type="button" id="m-addlinks-all" class="addlinks-selectall">Select all</button>
+      </div>
+
+      <div id="m-addlinks-list" class="addlinks-list"></div>
+
+      <div class="addlinks-foot">
+        <span id="m-addlinks-count" class="addlinks-count"></span>
+        <button type="button" class="btn-head-ghost" id="m-addlinks-cancel">Close</button>
+        <button type="button" class="btn-primary" id="m-addlinks-add" disabled>Add selected</button>
       </div>
     </div>
-  </footer>
+  </div>
 
   <div id="m-toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- What a folded column is holding, shown on hover. Fixed-position and a
+       sibling of the board, because the board clips its own overflow — inside a
+       column this would be cut off at the spine's 38px. -->
+  <div id="m-board-peek" class="board-peek" aria-hidden="true" hidden></div>
 
   <script type="module" src="modal.js"></script>
 </body>
