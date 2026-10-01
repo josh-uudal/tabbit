@@ -28,6 +28,12 @@ Tabbit isn't on the Chrome Web Store, so it runs as an unpacked extension.
 After editing files, reload the extension from the extensions page to pick up
 changes.
 
+**To save local files** (PDFs and documents opened from disk), open the
+extension's own entry on the extensions page — *Details* — and turn on **Allow
+access to file URLs**. Chromium withholds `file:///…` from extensions until you
+do, so without it Tabbit can neither list an open local file nor reopen a saved
+one.
+
 ---
 
 ## Why Tabbit?
@@ -45,6 +51,10 @@ keep my tabs organized based on their category.
   snapshots them, closes them to free memory, and holds them until you delete the
   group.
 - **Continue.** Reopens the next tab you haven't finished, instead of all of them.
+- **Local files too.** PDFs and documents opened from disk (`file:///…`) save and
+  reopen alongside web pages — see the note under *Installation*. Browser-internal
+  pages (`chrome://`, extension pages) stay out, since they can't be reopened
+  from a saved link.
 - **Deadlines & adaptive reminders.** Choose how many fire (0–10) and the mode
   that decides *when* they land: **Procrastinator** (late), **Consistency**
   (even), or **Quick** (early). They fire even while everything is closed.

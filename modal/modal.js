@@ -107,6 +107,8 @@ function wireStaticControls() {
     render();
   });
   document.getElementById("m-add-toggle").addEventListener("click", () => openAddLinks(GROUP_ID));
+  document.getElementById("m-drawer-prev").addEventListener("click", () => stepSelection(-1));
+  document.getElementById("m-drawer-next").addEventListener("click", () => stepSelection(1));
   wireAddLinks();
   document.getElementById("m-count-dec").addEventListener("click", () => stepCount(-1));
   document.getElementById("m-count-inc").addEventListener("click", () => stepCount(1));
@@ -204,12 +206,28 @@ function wireStaticControls() {
     document.getElementById("m-side-search-kbd").textContent = "⌘K";
   }
 
+  wireTrashZone();
+
   document.addEventListener("keydown", (e) => {
     // Ctrl/Cmd+K opens the palette from anywhere, including out of a text field.
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       if (document.getElementById("m-palette").hidden) openPalette();
       else closePalette();
+      return;
+    }
+    if (e.key === "Delete" || e.key === "Backspace") {
+      if (removeSelectedTabByKey(e)) e.preventDefault();
+      return;
+    }
+    // Step through tabs while one is open in the panel, unless the keys are
+    // busy elsewhere: typing, a dialog, or the board (which has its own).
+    const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+    if (step && selectedTabId && !isBoard() && !e.ctrlKey && !e.metaKey && !e.altKey
+        && !e.target.closest?.("textarea, select, [contenteditable], input:not([type=checkbox])")
+        && document.getElementById("m-palette").hidden && !isAddLinksOpen()) {
+      e.preventDefault();
+      stepSelection(step);
       return;
     }
     if (e.key !== "Escape") return;
@@ -2086,6 +2104,8 @@ async function render({ seedEdits = false } = {}) {
   // recognizable instead of showing the raw modal URL. The title is set later,
   // by applyDetailView, which knows whether the board or a group is showing.
   setFavicon(group.color);
+  // Placeholder thumbnails are tinted with the group's colour (see loadThumb).
+  document.documentElement.style.setProperty("--group-tint", GROUP_COLOR_HEX[group.color] ?? "");
 
   // The drawer is closed at rest — nothing is selected until the user asks.
   if (selectedTabId && !group.tabs.some((t) => t.id === selectedTabId)) {
@@ -2571,12 +2591,14 @@ function wireDragSource(card, tab) {
   card.addEventListener("dragstart", (e) => {
     dragTabId = tab.id;
     card.classList.add("dragging");
+    showTrashZone();
     e.dataTransfer.effectAllowed = "move";
     try { e.dataTransfer.setData("text/plain", tab.id); } catch { /* ignore */ }
   });
 
   card.addEventListener("dragend", () => {
     dragTabId = null;
+    hideTrashZone();
     document.querySelectorAll(".tab-card").forEach((c) =>
       c.classList.remove("dragging", "drop-before", "drop-after")
     );
@@ -2584,6 +2606,71 @@ function wireDragSource(card, tab) {
       h.classList.remove("is-drop-target")
     );
   });
+}
+
+/**
+ * Wire the trash zone that appears while a tab card is dragged: dropping the
+ * card on it removes the tab from the group (undoable, like the Remove button).
+ * @returns {void}
+ */
+function wireTrashZone() {
+  const zone = document.getElementById("m-trash");
+  zone.addEventListener("dragover", (e) => {
+    if (dragTabId === null) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    zone.classList.add("is-drop-target");
+  });
+  zone.addEventListener("dragleave", () => zone.classList.remove("is-drop-target"));
+  zone.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    const tabId = dragTabId;
+    hideTrashZone();
+    if (tabId === null) return;
+    const group = await loadGroup();
+    const tab = group?.tabs.find((t) => t.id === tabId);
+    if (tab) await removeTabFromGroup(group, tab);
+  });
+}
+
+/**
+ * Reveal the trash zone at the start of a tab-card drag.
+ * @returns {void}
+ */
+function showTrashZone() {
+  document.getElementById("m-trash").hidden = false;
+}
+
+/**
+ * Hide the trash zone once a drag ends (dropped anywhere or cancelled).
+ * @returns {void}
+ */
+function hideTrashZone() {
+  const zone = document.getElementById("m-trash");
+  zone.hidden = true;
+  zone.classList.remove("is-drop-target");
+}
+
+/**
+ * Delete / Backspace removes the selected tab, unless the key belongs to
+ * something else: a text field, an open palette or add-links dialog, or the
+ * board (which has no selection of its own).
+ * @param {KeyboardEvent} e The keydown event.
+ * @returns {boolean} Whether a tab removal was started.
+ */
+function removeSelectedTabByKey(e) {
+  if (!selectedTabId || isBoard() || e.repeat) return false;
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  const t = e.target;
+  if (t instanceof HTMLElement &&
+      (t.isContentEditable || t.closest("input, textarea, select"))) return false;
+  if (isAddLinksOpen() || !document.getElementById("m-palette").hidden) return false;
+  const tabId = selectedTabId;
+  loadGroup().then((group) => {
+    const tab = group?.tabs.find((x) => x.id === tabId);
+    if (tab) removeTabFromGroup(group, tab);
+  });
+  return true;
 }
 
 /**
@@ -2682,6 +2769,7 @@ async function selectTab(tabId) {
  * @returns {void}
  */
 function closeDrawer() {
+  flushNoteSave();
   selectedTabId = null;
   const pinned = drawerPinned && pinFits();
   document.getElementById("m-drawer").hidden = !pinned;
@@ -2690,6 +2778,11 @@ function closeDrawer() {
   document.getElementById("m-detail-content").innerHTML = "";
   document.querySelectorAll(".tab-card.is-selected")
     .forEach((el) => el.classList.remove("is-selected"));
+  // Pinned and empty, the header has no tab to describe; "next" still works,
+  // as a way into the list from the keyboard-less side of the screen.
+  document.getElementById("m-drawer-title").textContent = "Tab";
+  document.getElementById("m-drawer-prev").disabled = true;
+  document.getElementById("m-drawer-next").disabled = visibleTabOrder().length === 0;
 }
 
 /**
@@ -2897,27 +2990,55 @@ function renderDetailPane(group) {
   const content = document.getElementById("m-detail-content");
   const tab = displayedTab(group);
 
+  // Whatever note was mid-edit belongs to the tab being left, so it is written
+  // before the pane is rebuilt for the next one.
+  flushNoteSave();
+
   if (!tab) {
     closeDrawer();
     return;
   }
   document.getElementById("m-detail-empty").hidden = true;
   content.innerHTML = "";
+  renderDrawerHead(group);
 
-  // Big preview
+  // Preview. Without a real screenshot it shrinks to a short tinted strip:
+  // a 16:10 placeholder was half the panel spent on nothing.
   const preview = document.createElement("div");
-  preview.className = "detail-preview";
-  loadThumb(preview, tab);
+  preview.className = "detail-preview is-placeholder";
+  loadThumb(preview, tab).then((kind) => {
+    preview.classList.toggle("is-placeholder", kind !== "thumb");
+  });
   content.appendChild(preview);
 
-  // Title + linked URL
-  const title = document.createElement("div");
-  title.className = "detail-title";
+  // Identity: the site as a byline, then the title with its done toggle, then
+  // the link. Done is the card's primary action, so the panel offers it too.
+  const identity = document.createElement("div");
+  identity.className = "detail-identity";
+
+  const byline = document.createElement("div");
+  byline.className = "detail-byline";
+  const host = document.createElement("span");
+  host.textContent = hostOf(tab.url) || "Saved link";
+  byline.append(tabCardFavicon(tab), host);
+
+  const titleRow = document.createElement("div");
+  titleRow.className = "detail-title-row";
+  const check = document.createElement("input");
+  check.type = "checkbox";
+  check.className = "check";
+  check.checked = !!tab.done;
+  check.title = tab.done ? "Mark not done" : "Mark done";
+  check.setAttribute("aria-label", check.title);
+  check.addEventListener("change", () => setTabDone(group, tab, check.checked));
+
+  const title = document.createElement("h2");
+  title.className = "detail-title" + (tab.done ? " is-done" : "");
   // Cap at 100 chars so a very long title doesn't dominate the pane; the full
   // title stays in the tooltip.
   title.textContent = tab.title.length > 100 ? `${tab.title.slice(0, 100)}…` : tab.title;
   title.title = tab.title;
-  content.appendChild(title);
+  titleRow.append(check, title);
 
   const url = document.createElement("a");
   url.className = "detail-url";
@@ -2928,43 +3049,45 @@ function renderDetailPane(group) {
   // URL stays in the href and the tooltip.
   url.textContent = tab.url.length > 100 ? `${tab.url.slice(0, 100)}…` : tab.url;
   url.title = tab.url;
-  content.appendChild(url);
+
+  identity.append(byline, titleRow, url);
+  content.appendChild(identity);
 
   // When following has moved this link, say so and offer the way back.
   if (tab.originalUrl) content.appendChild(renderFollowedNotice(group, tab));
 
-  // Note (auto-resizing)
-  const noteLabel = document.createElement("div");
+  // Note: the reason to open this panel at all, so it gets real room and saves
+  // as you type rather than only when focus happens to leave it.
+  const noteSection = document.createElement("div");
+  noteSection.className = "detail-section";
+  const noteLabel = document.createElement("label");
   noteLabel.className = "detail-note-label";
-  noteLabel.innerHTML = `<span>Note</span><span class="mono" id="m-note-status"></span>`;
-  content.appendChild(noteLabel);
+  noteLabel.htmlFor = "m-note";
+  noteLabel.innerHTML = `<span>Note</span><span id="m-note-status"></span>`;
 
   const note = document.createElement("textarea");
+  note.id = "m-note";
   note.className = "detail-note";
-  note.placeholder = "Add a note…";
+  note.placeholder = "What's this tab for? What's left to do?";
   note.value = tab.note ?? "";
-  note.addEventListener("input", () => autoresize(note));
-  note.addEventListener("blur", async () => {
-    if (note.value === (tab.note ?? "")) return;
-    tab.note = note.value;
-    await upsertGroup(group);
-    setNoteStatus("saved");
+  note.addEventListener("input", () => {
+    autoresize(note);
+    scheduleNoteSave(group, tab, note.value);
   });
-  content.appendChild(note);
+  note.addEventListener("blur", flushNoteSave);
+  noteSection.append(noteLabel, note);
+  content.appendChild(noteSection);
   // Resize once after insertion so scrollHeight measures correctly.
   requestAnimationFrame(() => autoresize(note));
 
-  // Meta: saved / opened / cache
-  const meta = document.createElement("dl");
+  // Meta: one quiet line. Times read as words, so they stay in the UI face.
+  const meta = document.createElement("p");
   meta.className = "detail-meta";
-  meta.innerHTML = `
-    <dt>Saved</dt><dd>${relativeTime(tab.addedAt)}</dd>
-    <dt>Last opened</dt><dd>${tab.lastOpenedAt ? relativeTime(tab.lastOpenedAt) : "—"}</dd>
-    <dt>Cache</dt><dd id="m-cache-size">—</dd>
-  `;
+  meta.textContent = [
+    `Saved ${relativeTime(tab.addedAt)}`,
+    tab.lastOpenedAt ? `Opened ${relativeTime(tab.lastOpenedAt)}` : "Never opened",
+  ].join(" · ");
   content.appendChild(meta);
-  // Async fill cache size if a real preview exists.
-  fillCacheSize(tab);
 
   // Actions row — a full-width primary "Open tab" plus a labelled remove.
   const actions = document.createElement("div");
@@ -2983,6 +3106,100 @@ function renderDetailPane(group) {
 
   actions.append(open, remove);
   content.appendChild(actions);
+}
+
+/**
+ * Fill the drawer's header: which group this tab belongs to, where it sits in
+ * the list, and whether there is a tab either side to step to.
+ * @param {import("../lib/models.js").TabGroup} group The owning group.
+ * @returns {void}
+ */
+function renderDrawerHead(group) {
+  const order = visibleTabOrder();
+  const i = order.indexOf(selectedTabId);
+  const head = document.getElementById("m-drawer-title");
+  head.innerHTML = "";
+  const dot = document.createElement("span");
+  dot.className = "drawer-dot";
+  dot.style.background = GROUP_COLOR_HEX[group.color] ?? "";
+  const name = document.createElement("span");
+  name.className = "drawer-group";
+  name.textContent = group.name;
+  head.append(dot, name);
+  if (i !== -1 && order.length > 1) {
+    const pos = document.createElement("span");
+    pos.className = "drawer-pos mono";
+    pos.textContent = `${i + 1} / ${order.length}`;
+    head.appendChild(pos);
+  }
+  document.getElementById("m-drawer-prev").disabled = i <= 0;
+  document.getElementById("m-drawer-next").disabled = i === -1 || i >= order.length - 1;
+}
+
+/**
+ * The tab ids in the order the list currently shows them. Cards in a folded
+ * section are skipped — stepping into a tab you can't see is disorienting —
+ * except the selected one, so the position stays meaningful.
+ * @returns {string[]}
+ */
+function visibleTabOrder() {
+  return [...document.querySelectorAll("#m-tabs .tab-card")]
+    .filter((c) => c.offsetParent !== null || c.dataset.tabId === selectedTabId)
+    .map((c) => c.dataset.tabId);
+}
+
+/**
+ * Move the selection to the previous or next tab in the list.
+ * @param {number} delta -1 for previous, 1 for next.
+ * @returns {Promise<void>}
+ */
+async function stepSelection(delta) {
+  const order = visibleTabOrder();
+  if (!order.length) return;
+  const i = order.indexOf(selectedTabId);
+  const next = order[i === -1 ? 0 : Math.max(0, Math.min(order.length - 1, i + delta))];
+  if (!next || next === selectedTabId) return;
+  await selectTab(next);
+  document.querySelector(`#m-tabs .tab-card[data-tab-id="${CSS.escape(next)}"]`)
+    ?.scrollIntoView({ block: "nearest" });
+}
+
+/** A note edit waiting out its debounce, or null. */
+let pendingNoteSave = null;
+
+/**
+ * Save a note shortly after typing pauses. Writes through updateGroup so the
+ * note lands on the stored tab even if something else changed the group.
+ * @param {import("../lib/models.js").TabGroup} group The owning group.
+ * @param {import("../lib/models.js").SavedTab} tab The tab being annotated.
+ * @param {string} value The note text.
+ * @returns {void}
+ */
+function scheduleNoteSave(group, tab, value) {
+  if (pendingNoteSave) clearTimeout(pendingNoteSave.timer);
+  const run = async () => {
+    pendingNoteSave = null;
+    if (value === (tab.note ?? "")) return;
+    tab.note = value;
+    await updateGroup(group.id, (g) => {
+      const stored = g.tabs.find((t) => t.id === tab.id);
+      if (!stored) return false;
+      stored.note = value;
+    });
+    setNoteStatus("Saved");
+  };
+  pendingNoteSave = { run, timer: setTimeout(run, 600) };
+  setNoteStatus("Editing…", { sticky: true });
+}
+
+/**
+ * Write a debounced note now, if one is waiting.
+ * @returns {void}
+ */
+function flushNoteSave() {
+  if (!pendingNoteSave) return;
+  clearTimeout(pendingNoteSave.timer);
+  pendingNoteSave.run();
 }
 
 /**
@@ -3076,33 +3293,22 @@ function autoresize(el) {
   el.style.height = `${el.scrollHeight}px`;
 }
 
-/**
- * Briefly flash a status word next to the note label.
- * @param {string} text The text to show.
- * @returns {void}
- */
-function setNoteStatus(text) {
-  const status = document.getElementById("m-note-status");
-  if (!status) return;
-  status.textContent = text;
-  setTimeout(() => { status.textContent = ""; }, 1400);
-}
+/** Timer that clears the note status, so a newer status isn't cut short. */
+let noteStatusTimer = null;
 
 /**
- * Look up the cached preview size for a tab and fill the cache cell.
- * @param {import("../lib/models.js").SavedTab} tab The tab.
- * @returns {Promise<void>}
+ * Show a status word next to the note label. It fades after a moment unless
+ * it is sticky (a save still pending).
+ * @param {string} text The text to show.
+ * @param {{sticky?: boolean}} [opts]
+ * @returns {void}
  */
-async function fillCacheSize(tab) {
-  const cell = document.getElementById("m-cache-size");
-  if (!cell) return;
-  try {
-    const key = tab.previewKey ?? previewKeyForUrl(tab.url);
-    const blob = await getPreview(key);
-    cell.textContent = blob ? formatBytes(blob.size) : "—";
-  } catch {
-    cell.textContent = "—";
-  }
+function setNoteStatus(text, { sticky = false } = {}) {
+  const status = document.getElementById("m-note-status");
+  if (!status) return;
+  clearTimeout(noteStatusTimer);
+  status.textContent = text;
+  if (!sticky) noteStatusTimer = setTimeout(() => { status.textContent = ""; }, 1400);
 }
 
 // ============================================================
@@ -3518,10 +3724,11 @@ async function removeGroup() {
 // ============================================================
 
 /**
- * Load a tab's cached thumbnail into a container, falling back to its favicon.
- * @param {HTMLElement} container The element to fill with an <img>.
+ * Load a tab's cached thumbnail into a container, falling back to its favicon
+ * and then to the site's initial on a tint of the group's colour.
+ * @param {HTMLElement} container The element to fill.
  * @param {import("../lib/models.js").SavedTab} tab The tab.
- * @returns {Promise<void>}
+ * @returns {Promise<"thumb"|"favicon"|"letter">} What ended up in it.
  */
 async function loadThumb(container, tab) {
   const key = tab.previewKey ?? previewKeyForUrl(tab.url);
@@ -3532,18 +3739,37 @@ async function loadThumb(container, tab) {
       img.className = "thumb";
       img.src = URL.createObjectURL(blob);
       container.appendChild(img);
-      return;
+      return "thumb";
     }
   } catch {
     // fall through to favicon
   }
+  container.classList.add("is-tinted");
   if (tab.favIconUrl) {
     const img = document.createElement("img");
     img.className = "favicon";
     img.src = tab.favIconUrl;
-    img.onerror = () => img.remove();
+    img.onerror = () => img.replaceWith(thumbLetter(tab));
     container.appendChild(img);
+    return "favicon";
   }
+  container.appendChild(thumbLetter(tab));
+  return "letter";
+}
+
+/**
+ * The last-resort stand-in for a preview: the site's initial, so an empty
+ * thumbnail still says which site it is instead of being a black hole.
+ * @param {import("../lib/models.js").SavedTab} tab The tab.
+ * @returns {HTMLElement}
+ */
+function thumbLetter(tab) {
+  const el = document.createElement("span");
+  el.className = "thumb-letter";
+  el.setAttribute("aria-hidden", "true");
+  const source = hostOf(tab.url).replace(/^www\./, "") || tab.title || "?";
+  el.textContent = source.charAt(0).toUpperCase();
+  return el;
 }
 
 /**

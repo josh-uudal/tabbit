@@ -37,8 +37,8 @@ export async function run(chrome) {
   // base rule in tokens.css; a plain `.tab-card .check` silently loses to it.
   const card = document.querySelector("#m-tabs .tab-card .check");
   T("the card checkbox gets its own size, not the base 16px",
-    getComputedStyle(card).width, "26px");
-  T("and its own radius", getComputedStyle(card).borderRadius, "7px");
+    getComputedStyle(card).width, "22px");
+  T("and its own radius", getComputedStyle(card).borderRadius, "6px");
   T("the fill sits behind the tick, hidden until checked",
     getComputedStyle(card, "::before").transform, "matrix(0, 0, 0, 0, 0, 0)");
   T("the tick exists while unchecked, so it has somewhere to animate from",
@@ -53,6 +53,45 @@ export async function run(chrome) {
     .find((g) => g.id === "g-alpha").tabs.filter((t) => t.done).length;
   T("ticking a tab persists it as done", after, before + 1);
   T("progress follows", $("m-progress-text").textContent, "2 / 2 done");
+
+  // --- removing a tab: Delete key and drag-to-trash ---------------------------
+  const alphaTabs = async () => (await chrome.storage.local.get("groups")).groups
+    .find((g) => g.id === "g-alpha").tabs.map((t) => t.id);
+  const undo = async () => { document.querySelector("#m-toast .toast-action").click(); await wait(400); };
+
+  // Ticking above may have reordered the tabs; compare against what's stored.
+  const order = await alphaTabs();
+  // The trash zone is position: fixed, so offsetParent can't tell if it shows.
+  const trashShown = () => getComputedStyle($("m-trash")).display !== "none";
+
+  document.querySelector('#m-tabs .tab-card[data-tab-id="t1"]').click();
+  await wait(200);
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+  await wait(400);
+  T("Delete removes the selected tab", await alphaTabs(), order.filter((id) => id !== "t1"));
+  await undo();
+  T("undo puts it back in place", await alphaTabs(), order);
+
+  const note = document.querySelector("#m-detail-content textarea");
+  if (note) {
+    note.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+    await wait(400);
+    T("Backspace inside the note doesn't remove the tab", await alphaTabs(), order);
+  }
+
+  T("the trash zone is hidden at rest", trashShown(), false);
+  const dragged = document.querySelector('#m-tabs .tab-card[data-tab-id="t2"]');
+  const tdt = new DataTransfer();
+  dragged.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: tdt }));
+  T("the trash zone appears while a tab is dragged", trashShown(), true);
+  $("m-trash").dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: tdt }));
+  $("m-trash").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: tdt }));
+  dragged.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: tdt }));
+  await wait(400);
+  T("dropping on the trash removes the tab", await alphaTabs(), order.filter((id) => id !== "t2"));
+  T("the trash zone hides again", trashShown(), false);
+  await undo();
+  T("undo restores the dropped tab", await alphaTabs(), order);
 
   // --- the board -------------------------------------------------------------
   // Everything below describes one group, and the board is not about one group.

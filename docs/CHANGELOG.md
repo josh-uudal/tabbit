@@ -7,6 +7,13 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Faster tab removal on the detail page.** Two ways besides the drawer's
+  Remove button, both with the same undo toast:
+  - **Delete / Backspace** removes the selected tab. Ignored while typing in a
+    field (the note, search, tags), inside the palette or add-links dialog,
+    and on the board.
+  - **Drag to remove.** Dragging a tab card shows a *Drop here to remove* zone
+    at the bottom of the page; drop the card on it.
 - **Board row density.** The density button in the toolbar now means the board
   when the board is showing: **comfortable → compact → minimal**, cycling the
   same way the tab list's own density does. The steps take back padding first

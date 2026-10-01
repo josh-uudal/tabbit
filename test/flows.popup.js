@@ -62,7 +62,12 @@ export async function run(chrome) {
   chrome._log.length = 0;
   $("save-window-btn").click();
   await wait(200);
-  T("save-window preselects every open tab", document.querySelectorAll("#f-tabs input:checked").length, 5);
+  T("save-window preselects every open tab", document.querySelectorAll("#f-tabs input:checked").length, 6);
+
+  // --- local files are saveable; browser-internal pages still are not ---------
+  const rowText = [...document.querySelectorAll("#f-tabs .tab-row")].map((li) => li.textContent);
+  T("the open local file is offered", rowText.includes("notes.pdf"), true);
+  T("the chrome:// page is not", rowText.some((t) => t.includes("Settings")), false);
 
   $("f-name").value = "Stepper trial";
   $("f-deadline").value = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16);
@@ -86,7 +91,9 @@ export async function run(chrome) {
   T("the group is persisted", !!saved, true);
   T("the stepper's value reaches storage", saved && saved.reminderCount, 7);
   T("the mode picker's choice reaches storage", saved && saved.reminderMode, "quick");
-  T("every picked tab is saved", saved && saved.tabs.length, 5);
+  T("every picked tab is saved", saved && saved.tabs.length, 6);
+  T("including the local file, by its full path",
+    saved && saved.tabs.some((t) => t.url === "file:///C:/Users/me/Documents/notes.pdf"), true);
   T("saving closes the tabs it saved", chrome._log.some((e) => e.api === "tabs.remove"), true);
   T("reminders are scheduled through the worker",
     chrome._log.some((e) => e.api === "runtime.sendMessage" && e.msg.type === "SCHEDULE_REMINDERS"), true);

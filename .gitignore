@@ -2,7 +2,6 @@
 .claude/
 .vscode/
 .idea/
-docs/*.md
 
 # Scratch files — the harness under test/ is the committed one
 *.tmp.html
