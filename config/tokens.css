@@ -191,9 +191,13 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
    accent grows out of the middle and the tick lands just behind it —
    one motion, rather than a square snapping between two states.
 
+   Callers resize the box with width/height (and border-radius) only:
+   the tick is sized in percentages of the box and centred with a
+   transform, so it stays centred at any size. --check-stroke sets the
+   tick's line weight for boxes big enough to want a heavier one.
+
    The recess is a background gradient and not an inset shadow on
-   purpose: box-shadow here belongs to the callers, which use it for
-   focus rings and for the persistent accent halo on a tab card.
+   purpose: box-shadow here belongs to the callers' focus and hover rings.
    ============================================================ */
 input[type="checkbox"].check {
   appearance: none;
@@ -204,17 +208,17 @@ input[type="checkbox"].check {
   background: var(--bg-base) linear-gradient(180deg, rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.045));
   cursor: pointer;
   position: relative;
-  /* Keeps the flood's corners inside the border's inner curve. */
-  overflow: hidden;
   flex: none;
-  transition: background 0.12s ease, border-color 0.12s ease;
+  margin: 0;
+  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
 }
-/* The accent fill. Sized to the padding box, so it stops at the border,
-   which changes colour alongside it rather than being painted over. */
+/* The accent fill. It sits over the border (inset by minus the border width)
+   so its rounded corners match the box's outer edge — a fill clipped to the
+   padding box left dark slivers in every corner. */
 input[type="checkbox"].check::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: -1.5px;
   border-radius: inherit;
   background: var(--accent);
   transform: scale(0);
@@ -225,26 +229,28 @@ input[type="checkbox"].check:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
-input[type="checkbox"].check:checked {
-  border-color: var(--accent);
-}
+input[type="checkbox"].check:checked { border-color: var(--accent); }
 input[type="checkbox"].check:checked::before { transform: scale(1); }
 /* Always present, scaled away when unticked — a pseudo-element created by
-   :checked has nothing to animate from, so it would pop in fully formed. */
+   :checked has nothing to animate from, so it would pop in fully formed.
+   The 45° rotation pivots the L about its centre; translating up a touch
+   puts the visual weight of the tick (not its bounding box) in the middle. */
 input[type="checkbox"].check::after {
   content: "";
   position: absolute;
-  left: 4px; top: 0px;
-  width: 5px; height: 10px;
+  left: 50%; top: 46%;
+  width: 28%; height: 56%;
+  box-sizing: border-box;
   border: solid var(--on-accent);
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg) scale(0);
+  border-width: 0 var(--check-stroke, 2px) var(--check-stroke, 2px) 0;
+  transform: translate(-50%, -50%) rotate(45deg) scale(0);
   transition: transform 0.14s ease;
 }
 input[type="checkbox"].check:checked::after {
-  transform: rotate(45deg) scale(1);
+  transform: translate(-50%, -50%) rotate(45deg) scale(1);
   transition: transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.4) 0.07s;
 }
+input[type="checkbox"].check:disabled { opacity: 0.4; cursor: default; }
 /* The states still differ without the motion between them. */
 @media (prefers-reduced-motion: reduce) {
   input[type="checkbox"].check::before,

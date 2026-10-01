@@ -62,7 +62,14 @@
     const chrome = installMockChrome({
       groups: structuredClone(GROUPS),
       settings: { defaultMode: "consistency", defaultReminderCount: 3, popupLayout: "list" },
-      tabs: fakeTabs(5),
+      // Five web pages, one local file and one chrome:// page: the pickers are
+      // meant to offer the first six and drop the last, which only a seed
+      // carrying all three kinds can show.
+      tabs: [
+        ...fakeTabs(5),
+        { title: "notes.pdf", url: "file:///C:/Users/me/Documents/notes.pdf", favIconUrl: "" },
+        { title: "Settings", url: "chrome://settings/", favIconUrl: "" },
+      ],
     });
 
     // Pull in the shipped markup rather than a copy of it, so the harness can

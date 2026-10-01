@@ -17,7 +17,7 @@ import {
   pinPreviews,
 } from "../lib/previews.js";
 import { openTrackedTabs } from "../lib/tracking.js";
-import { formatDate, relativeTime, hostOf, escapeHtml } from "../lib/format.js";
+import { formatDate, relativeTime, hostOf, escapeHtml, isSaveableUrl } from "../lib/format.js";
 
 /**
  * Transient create-form state, rebuilt each time the form opens.
@@ -413,11 +413,11 @@ function buildModeToggle() {
  */
 async function buildTabPicker() {
   const tabs = await chrome.tabs.query({ currentWindow: true });
-  // Only real web pages, matching the detail page's add-tab picker: chrome://
-  // and extension pages cannot be reopened from a saved link, so offering them
-  // would save a row that can never be restored — and "Save window" would close
-  // the tab to do it.
-  form.openTabs = tabs.filter((t) => /^https?:/.test(t.url ?? ""));
+  // Web pages and local files, matching the detail page's add-tab picker:
+  // chrome:// and extension pages cannot be reopened from a saved link, so
+  // offering them would save a row that can never be restored — and "Save
+  // window" would close the tab to do it.
+  form.openTabs = tabs.filter((t) => isSaveableUrl(t.url));
 
   const list = document.getElementById("f-tabs");
   list.innerHTML = "";
@@ -1027,10 +1027,15 @@ function renderSwitcherTile(group, tab, compact) {
     const active = tab.lastOpenedAt
       ? `Last active ${relativeTime(tab.lastOpenedAt)}`
       : `Saved ${relativeTime(tab.addedAt)}`;
+    // A local file's source label is its file name, which is usually its title
+    // too — printing both just stutters, so it is dropped when it adds nothing.
+    const src = hostOf(tab.url);
+    const metaLine = src && src !== tab.title ? `${src} · ${active}` : active;
+
     // Minimal hides the meta line (CSS) — put it in the tooltip so nothing is
     // actually lost, just off the screen.
     if (settings.previewStyle === "minimal") {
-      tile.title = `${tab.title}\n${hostOf(tab.url)} · ${active}`;
+      tile.title = `${tab.title}\n${metaLine}`;
     }
 
     // Generic globe shown when a tab has no favicon (or it fails to load).
@@ -1056,7 +1061,7 @@ function renderSwitcherTile(group, tab, compact) {
     info.className = "sw-tile-info";
     info.innerHTML =
       `<div class="sw-tile-title">${escapeHtml(tab.title)}</div>` +
-      `<div class="sw-tile-meta">${escapeHtml(hostOf(tab.url))} · ${active}</div>`;
+      `<div class="sw-tile-meta">${escapeHtml(metaLine)}</div>`;
 
     // A done checkbox so tabs are easy to tick off without opening the group.
     const check = document.createElement("input");
@@ -1112,13 +1117,13 @@ async function openSwitcherTab(group, tab) {
 
 /**
  * Add the browser's currently active tab to a group, then persist and repaint.
- * No-op for tabs without a normal URL (e.g. chrome:// pages).
+ * No-op for tabs without a reopenable URL (e.g. chrome:// pages).
  * @param {import("../lib/models.js").TabGroup} group The target group.
  * @returns {Promise<void>}
  */
 async function addCurrentTabToGroup(group) {
   const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!active || !active.url || !/^https?:/.test(active.url)) return;
+  if (!active || !isSaveableUrl(active.url)) return;
   const tab = createSavedTab({
     url: active.url,
     title: active.title || active.url,

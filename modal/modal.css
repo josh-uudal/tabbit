@@ -733,13 +733,11 @@ input::placeholder { color: var(--text-faint); }
 
 /* Every rule that resizes a `.check` has to out-specify the base rule in
    tokens.css, which is `input[type="checkbox"].check` — a plain descendant
-   pair like `.tab-card .check` loses to it and does nothing at all. */
+   pair like `.tab-card .check` loses to it and does nothing at all. The tick
+   scales with the box, so only the box is resized here. */
 .tabs-stack.is-compact .tab-card input[type="checkbox"].check {
-  width: 16px; height: 16px; border-width: 1.5px; border-radius: 4px;
-  box-shadow: none;
-}
-.tabs-stack.is-compact .tab-card input[type="checkbox"].check::after {
-  left: 4px; top: 0; width: 5px; height: 10px; border-width: 0 2px 2px 0;
+  width: 16px; height: 16px; border-radius: 4px;
+  --check-stroke: 2px;
 }
 
 .tabs-stack.is-compact .tab-card-open,
@@ -752,27 +750,23 @@ input::placeholder { color: var(--text-faint); }
 .tabs-stack.is-minimal .tab-card { padding: 2px 8px; }
 
 
-/* The done checkbox is the primary action on each card, so it reads loud at
-   rest: large hit area, a deep well, a bright border, and a persistent soft
-   accent ring. Hover widens the ring; checked takes the border to accent and
-   lets the shared fill flood the well. */
+/* The done checkbox is the primary action on each card, so it is the largest
+   control on it — but it reads as a checkbox, not a button: one clean border,
+   no resting halo. Hover borrows the accent so it's obvious what a click
+   does; the ring is kept for hover and keyboard focus. */
 .tab-card input[type="checkbox"].check {
-  width: 26px; height: 26px; border-width: 2px;
-  border-radius: 7px;
-  border-color: var(--text-secondary);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  width: 22px; height: 22px;
+  border-radius: 6px;
+  border-color: var(--text-faint);
+  --check-stroke: 2.5px;
 }
 .tab-card input[type="checkbox"].check:hover {
   border-color: var(--accent);
   box-shadow: 0 0 0 4px var(--accent-soft);
 }
-/* The resting border above is bright enough to tie with the base rule's
-   checked colour and win on order, so the accent has to be restated here. */
+/* The resting border above out-specifies the base rule's checked colour, so
+   the accent has to be restated here. */
 .tab-card input[type="checkbox"].check:checked { border-color: var(--accent); }
-/* Geometry only, and applied in both states: a tick that changed size as it
-   scaled away would jump on the way out. The fill is the base rule's job —
-   setting a background here would paint over it before it could grow. */
-.tab-card input[type="checkbox"].check::after { left: 9px; top: 4px; width: 6px; height: 12px; border-width: 0 2.5px 2.5px 0; }
 
 .tab-card-thumb {
   width: 112px; min-width: 112px; aspect-ratio: 16 / 10;
@@ -876,7 +870,11 @@ input::placeholder { color: var(--text-faint); }
   display: flex; align-items: center; justify-content: space-between;
   gap: var(--space-3); margin-bottom: var(--space-4); flex: none;
 }
-.drawer-head-actions { display: flex; align-items: center; gap: 4px; }
+.drawer-head-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.drawer-head-sep { width: 0.5px; height: 18px; margin: 0 4px; background: var(--border-strong); }
+.drawer .btn-icon:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.drawer .btn-icon:disabled { opacity: 0.35; cursor: default; }
+.drawer .btn-icon:disabled:hover { background: var(--bg-card); color: var(--text-secondary); }
 
 /* Shown only while pinned with nothing selected. */
 .detail-empty {
@@ -893,32 +891,70 @@ input::placeholder { color: var(--text-faint); }
   background: var(--bg-card); border-radius: 50%;
   color: var(--text-tertiary);
 }
+/* The header names the group the tab belongs to and where it sits in the list,
+   rather than a bare "TAB" that says nothing the panel doesn't. */
 .drawer-title {
-  font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
-  color: var(--text-tertiary);
+  display: flex; align-items: center; gap: var(--space-2); min-width: 0;
+  font-size: 12px; color: var(--text-secondary);
 }
-.detail-content { display: flex; flex-direction: column; gap: var(--space-3); flex: 1 1 auto; }
+.drawer-dot { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.drawer-group { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawer-pos { flex: none; font-size: 11px; color: var(--text-tertiary); }
+
+/* Sections are spaced further apart than the lines inside them, so the panel
+   reads as preview → what it is → your note → housekeeping, not one stack. */
+.detail-content { display: flex; flex-direction: column; gap: var(--space-5); flex: 1 1 auto; }
 .detail-content[hidden] { display: none; }
 
 .detail-preview {
-  width: 100%; aspect-ratio: 16 / 10;
+  width: 100%; aspect-ratio: 16 / 10; flex: none;
   background: var(--bg-base);
   border-radius: var(--radius-md); overflow: hidden;
   display: flex; align-items: center; justify-content: center;
 }
+/* No screenshot to show: a short strip is enough to carry the site's mark. */
+.detail-preview.is-placeholder { aspect-ratio: auto; height: 96px; }
 .detail-preview img.thumb { width: 100%; height: 100%; object-fit: cover; }
 .detail-preview img.favicon { width: 32px; height: 32px; }
 
+/* Shared by list thumbnails and the panel preview when there's no screenshot:
+   a tint of the group's colour and the site's initial or favicon. */
+.is-tinted {
+  background: color-mix(in srgb, var(--group-tint, var(--accent)) 14%, var(--bg-base));
+}
+.thumb-letter {
+  font-size: 26px; font-weight: 600; line-height: 1;
+  color: color-mix(in srgb, var(--group-tint, var(--accent)) 70%, var(--text-primary));
+}
+.tab-card-thumb .thumb-letter { font-size: 20px; }
+
+.detail-identity { display: flex; flex-direction: column; gap: 6px; }
+.detail-byline {
+  display: flex; align-items: center; gap: 7px; min-width: 0;
+  font-size: 12px; color: var(--text-tertiary);
+}
+.detail-byline > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-byline .tab-card-fav { width: 14px; height: 14px; border-radius: 3px; }
+.detail-title-row { display: flex; align-items: flex-start; gap: var(--space-3); }
+.detail-title-row input[type="checkbox"].check {
+  width: 20px; height: 20px; border-radius: 6px; margin-top: 2px;
+  border-color: var(--text-faint);
+  --check-stroke: 2.5px;
+}
+.detail-title-row input[type="checkbox"].check:hover { border-color: var(--accent); }
+.detail-title-row input[type="checkbox"].check:checked { border-color: var(--accent); }
 .detail-title {
-  font-size: 14px; font-weight: 500; color: var(--text-primary);
-  line-height: 1.35;
+  flex: 1; min-width: 0; margin: 0;
+  font-size: 17px; font-weight: 500; color: var(--text-primary);
+  line-height: 1.35; letter-spacing: -0.01em;
   word-break: break-word;
 }
+.detail-title.is-done { color: var(--text-tertiary); text-decoration: line-through; }
 .detail-url {
   font-family: var(--font-mono); font-size: 11px;
   color: var(--accent-text);
   text-decoration: none; word-break: break-all;
-  display: inline-block;
+  display: inline-block; align-self: flex-start;
 }
 .detail-url:hover { text-decoration: underline; }
 
@@ -942,37 +978,30 @@ input::placeholder { color: var(--text-faint); }
 }
 .detail-followed-revert:hover { text-decoration: underline; }
 
-.detail-meta {
-  display: grid; grid-template-columns: auto 1fr;
-  gap: 4px var(--space-3);
-  padding: var(--space-3);
-  background: var(--bg-base);
-  border-radius: var(--radius-md);
-  font-size: 11px;
-}
-.detail-meta dt { color: var(--text-tertiary); }
-.detail-meta dd { color: var(--text-primary); font-family: var(--font-mono); margin: 0; }
-
+.detail-section { display: flex; flex-direction: column; gap: var(--space-2); }
 .detail-note-label {
   display: flex; align-items: center; justify-content: space-between;
   font-size: 11px; color: var(--text-tertiary);
   letter-spacing: 0.04em; text-transform: uppercase;
 }
+#m-note-status { text-transform: none; letter-spacing: 0; color: var(--text-tertiary); }
 .detail-note {
   width: 100%; box-sizing: border-box;
-  font-family: var(--font-ui); font-size: 12px; line-height: 1.5;
-  color: var(--text-primary); background: var(--bg-base);
-  border: 0.5px solid var(--border); border-radius: var(--radius-sm);
-  padding: 8px 10px; resize: none;
-  min-height: 32px;
+  font-family: var(--font-ui); font-size: 13px; line-height: 1.55;
+  color: var(--text-primary); background: var(--bg-card);
+  border: 0.5px solid var(--border-strong); border-radius: var(--radius-md);
+  padding: 10px 12px; resize: none;
+  min-height: 96px;
   overflow: hidden;
 }
 .detail-note:focus { outline: none; border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
 .detail-note::placeholder { color: var(--text-faint); }
 
+/* Housekeeping, not content: one quiet line instead of a boxed table. */
+.detail-meta { margin: 0; font-size: 11.5px; color: var(--text-tertiary); }
+
 /* Push the actions to the bottom of the pane so they anchor instead of
    floating in the middle when the note/meta is short. */
-.detail-content { flex: 1 1 auto; }
 .detail-actions {
   display: flex; gap: var(--space-2);
   margin-top: auto;
@@ -1175,7 +1204,7 @@ body.is-board .content {
 }
 .board-row:hover .board-row-title { color: var(--text-primary); }
 .board-row.done .board-row-title { text-decoration: line-through; opacity: 0.5; }
-.board-row input[type="checkbox"].check { width: 15px; height: 15px; border-width: 1.5px; }
+.board-row input[type="checkbox"].check { width: 15px; height: 15px; }
 /* Done tabs fold into a block at the foot of a column, and the block exists
    only when there is something finished to put in it. */
 .board-done { display: flex; flex-direction: column; margin-top: 2px; }
@@ -1202,11 +1231,11 @@ body.is-board .content {
 .board.is-rows-compact .board-row { padding: 2px 6px; }
 .board.is-rows-compact .board-row .tab-card-fav { width: 12px; height: 12px; }
 .board.is-rows-compact .board-row-title { font-size: 11.5px; }
-.board.is-rows-compact .board-row input[type="checkbox"].check { width: 13px; height: 13px; }
+.board.is-rows-compact .board-row input[type="checkbox"].check { width: 13px; height: 13px; --check-stroke: 1.5px; }
 .board.is-rows-minimal .board-row { padding: 1px 6px; gap: 6px; }
 .board.is-rows-minimal .board-row .tab-card-fav { display: none; }
 .board.is-rows-minimal .board-row-title { font-size: 11.5px; }
-.board.is-rows-minimal .board-row input[type="checkbox"].check { width: 12px; height: 12px; }
+.board.is-rows-minimal .board-row input[type="checkbox"].check { width: 12px; height: 12px; --check-stroke: 1.5px; }
 .board.is-rows-minimal .board-panel-body { gap: 0; }
 
 .board-row.is-dragging { opacity: 0.4; }
@@ -1405,7 +1434,7 @@ body.is-board .content {
 .addlinks-row:hover { background: var(--bg-card); }
 .addlinks-row.is-saved { opacity: 0.5; cursor: default; }
 .addlinks-row.is-saved:hover { background: transparent; }
-.addlinks-row input[type="checkbox"].check { flex: none; width: 16px; height: 16px; border-width: 1.5px; }
+.addlinks-row input[type="checkbox"].check { flex: none; width: 16px; height: 16px; }
 .addlinks-row .tab-card-fav { width: 16px; height: 16px; flex: none; border-radius: 3px; }
 .addlinks-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 .addlinks-row-title {
@@ -1426,6 +1455,21 @@ body.is-board .content {
 .addlinks-count { flex: 1; font-size: 11.5px; color: var(--text-tertiary); }
 .addlinks-foot .btn-primary { padding: 8px 12px; font-size: 12px; }
 .addlinks-foot .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Trash zone: appears while a tab card is dragged; drop to remove the tab. */
+.trash-zone {
+  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: var(--space-2);
+  min-width: 240px; justify-content: center;
+  background: var(--bg-hover); border: 1px dashed var(--danger);
+  border-radius: var(--radius-md); padding: 14px 18px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 12px; color: var(--text-secondary); z-index: 61;
+}
+.trash-zone[hidden] { display: none; }
+.trash-zone.is-drop-target {
+  background: var(--danger); border-style: solid; color: var(--on-accent);
+}
 
 /* Toast: transient confirmation with an optional Undo. */
 .toast {

@@ -252,8 +252,15 @@
   <!-- ====== DETAIL: an overlay drawer, or pinned open as a real column ===== -->
   <aside id="m-drawer" class="drawer" hidden aria-label="Tab detail">
     <div class="drawer-head">
-      <span class="drawer-title">Tab</span>
+      <span class="drawer-title" id="m-drawer-title">Tab</span>
       <div class="drawer-head-actions">
+        <button class="btn-icon" id="m-drawer-prev" title="Previous tab (↑ or K)" aria-label="Previous tab">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/></svg>
+        </button>
+        <button class="btn-icon" id="m-drawer-next" title="Next tab (↓ or J)" aria-label="Next tab">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <span class="drawer-head-sep" aria-hidden="true"></span>
         <button class="btn-icon" id="m-drawer-pin" title="Keep this panel open" aria-pressed="false" aria-label="Pin detail panel">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>
         </button>
@@ -319,6 +326,12 @@
         <button type="button" class="btn-primary" id="m-addlinks-add" disabled>Add selected</button>
       </div>
     </div>
+  </div>
+
+  <!-- Drop target shown only while a tab card is being dragged. -->
+  <div id="m-trash" class="trash-zone" hidden>
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
+    <span>Drop here to remove</span>
   </div>
 
   <div id="m-toast" class="toast" role="status" aria-live="polite" hidden></div>
