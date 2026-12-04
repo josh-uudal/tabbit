@@ -14,6 +14,22 @@
       </button>
     </header>
 
+    <!-- Hidden by options.js where the browser has no side panel (Opera GX). -->
+    <section class="opt-card" id="opt-toolbar-card" hidden>
+      <h2 class="opt-card-title">Toolbar button</h2>
+
+      <div class="opt-row">
+        <span class="opt-row-text">
+          <span class="opt-row-label" id="opt-toolbar-label">Clicking the Tabbit icon</span>
+          <span class="opt-row-desc">The side panel stays open beside the page while you browse. You can also right-click the Tabbit icon and choose Open side panel<span id="opt-toolbar-shortcut"></span>.</span>
+        </span>
+        <span class="opt-seg" role="radiogroup" aria-labelledby="opt-toolbar-label">
+          <button type="button" class="opt-seg-btn" role="radio" data-toolbar="popup" aria-checked="true">Open the popup</button>
+          <button type="button" class="opt-seg-btn" role="radio" data-toolbar="sidepanel" aria-checked="false">Open the side panel</button>
+        </span>
+      </div>
+    </section>
+
     <section class="opt-card">
       <h2 class="opt-card-title">Previews</h2>
 

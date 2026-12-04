@@ -7,6 +7,7 @@
 
 import { getSettings, updateSettings, exportData, importData } from "../lib/storage.js";
 import { getTotalCacheBytes, clearCache, formatBytes } from "../lib/previews.js";
+import { hasSidePanel } from "../lib/sidepanel.js";
 
 const captureEl = document.getElementById("opt-capture");
 const cacheEl = document.getElementById("opt-cache-total");
@@ -68,11 +69,61 @@ async function onImportFile(e) {
   }
 }
 
+/**
+ * The Toolbar button card: popup or side panel. Shown only where the browser
+ * gives extensions a side panel; the service worker applies the change.
+ * @param {"popup"|"sidepanel"} current The saved choice.
+ * @returns {void}
+ */
+function wireToolbarSetting(current) {
+  if (!hasSidePanel(chrome)) return;
+  document.getElementById("opt-toolbar-card").hidden = false;
+  showShortcut();
+  const buttons = [...document.querySelectorAll("[data-toolbar]")];
+  // A radio group: only the chosen option is in the tab order, and the arrow
+  // keys move between options, picking as they go.
+  const reflect = (value) => buttons.forEach((b) => {
+    const on = b.dataset.toolbar === value;
+    b.setAttribute("aria-checked", String(on));
+    b.tabIndex = on ? 0 : -1;
+  });
+  const pick = async (b) => {
+    reflect(b.dataset.toolbar);
+    await updateSettings({ toolbarAction: b.dataset.toolbar });
+    toast(b.dataset.toolbar === "sidepanel" ? "The Tabbit icon now opens the side panel" : "The Tabbit icon now opens the popup");
+  };
+  reflect(current === "sidepanel" ? "sidepanel" : "popup");
+  buttons.forEach((b, i) => {
+    b.addEventListener("click", () => pick(b));
+    b.addEventListener("keydown", (e) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const to = buttons[(i + step + buttons.length) % buttons.length];
+      to.focus();
+      pick(to);
+    });
+  });
+}
+
+/**
+ * Say which keys open Tabbit, as the browser has them: the user may have
+ * changed the shortcut, or a clash may have left it unset.
+ * @returns {Promise<void>}
+ */
+async function showShortcut() {
+  const commands = await chrome.commands?.getAll?.().catch(() => []) ?? [];
+  const keys = commands.find((c) => c.name === "open-side-panel")?.shortcut;
+  document.getElementById("opt-toolbar-shortcut").textContent = keys ? `, or press ${keys}` : "";
+}
+
 /** Load settings, reflect them, and wire the controls. */
 async function init() {
   const settings = await getSettings();
   captureEl.checked = !!settings.capturePreviews;
   await refreshCacheTotal();
+
+  wireToolbarSetting(settings.toolbarAction);
 
   captureEl.addEventListener("change", async () => {
     await updateSettings({ capturePreviews: captureEl.checked });

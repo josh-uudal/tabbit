@@ -40,9 +40,6 @@
       </button>
     </nav>
 
-    <div class="side-head">
-      <span class="side-title">Groups</span>
-    </div>
     <nav id="m-side-list" class="side-list" aria-label="Groups"></nav>
   </aside>
 
@@ -69,7 +66,11 @@
         <div class="head-actions">
           <button id="m-continue" class="btn-head-primary">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-14 9V3z"/></svg>
-            <span>Continue</span>
+            <span id="m-continue-label">Continue</span>
+          </button>
+          <button id="m-random" class="btn-head-ghost" hidden>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+            <span>Open a random one</span>
           </button>
           <button id="m-open-all" class="btn-head-ghost">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/></svg>
@@ -86,25 +87,33 @@
 
       <!-- Status lives beside the name, not pinned to the bottom of the window -->
       <div class="head-status">
-        <button type="button" id="m-summary" class="summary" aria-expanded="false" aria-controls="m-settings" title="Group settings">
-          <span id="m-summary-text" class="summary-text"></span>
-          <svg class="summary-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
-        </button>
+        <div class="summary-row">
+          <button type="button" id="m-summary" class="summary" aria-expanded="false" aria-controls="m-settings" title="Group settings">
+            <span id="m-summary-text" class="summary-text"></span>
+            <svg class="summary-chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <!-- Follow is out here, not only in the panel: it's the one setting
+               people change on a whim, and it saves the moment it's clicked. -->
+          <button type="button" id="m-follow-chip" class="follow-chip" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>
+            <span id="m-follow-chip-label">Follow navigation</span>
+          </button>
+        </div>
 
         <div class="bars">
           <div class="bar-block">
             <div class="bar-head">
-              <span class="bar-label">Progress</span>
+              <span id="m-progress-label" class="bar-label">Progress</span>
               <span id="m-progress-text" class="mono"></span>
             </div>
-            <div class="m-bar"><div id="m-bar-fill" class="m-bar-fill"></div></div>
+            <div id="m-progress"></div>
           </div>
-          <div class="bar-block">
+          <div class="dep-block">
             <div class="bar-head">
-              <span id="m-time-label" class="bar-label">Time left</span>
-              <span id="m-time-text" class="mono"></span>
+              <span id="m-dep-label" class="bar-label"></span>
+              <span id="m-dep-flap"></span>
             </div>
-            <div class="m-bar m-bar-time"><div id="m-time-fill" class="m-bar-fill"></div></div>
+            <div id="m-dep-tiles"></div>
           </div>
         </div>
       </div>
@@ -177,7 +186,7 @@
             <label class="follow-row" for="m-follow">
               <span class="follow-text">
                 <span class="follow-label">Follow navigation</span>
-                <span class="follow-desc">Reopen a tab from this group and keep browsing — the saved link moves with you, so the group remembers where you got to. Same site only, and every change can be reverted.</span>
+                <span class="follow-desc">Reopen a tab from this group and keep browsing — the saved link moves with you, so the group remembers where you got to. Same site only, and every change can be reverted. Saves as soon as you flip it.</span>
               </span>
               <span class="switch">
                 <input type="checkbox" id="m-follow" />
@@ -233,6 +242,8 @@
             <option value="added-asc">Oldest first</option>
             <option value="title">Title (A–Z)</option>
             <option value="host">Host (A–Z)</option>
+            <option value="visited-desc">Last visited</option>
+            <option value="visited-asc">Longest unvisited</option>
           </select>
           <button type="button" id="m-style-toggle" class="col-add-btn" title="Tab list density">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
@@ -244,6 +255,7 @@
       </div>
 
       <div id="m-dupes" class="dupe-banner" hidden></div>
+      <section id="m-rediscover" class="rediscover" hidden aria-label="Rediscover"></section>
       <div id="m-tabs" class="tabs-stack"></div>
       <div id="m-board" class="board" hidden></div>
     </main>

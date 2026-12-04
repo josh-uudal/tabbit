@@ -34,8 +34,21 @@ export function installMockChrome(seed = {}) {
     wanted.forEach((k) => { if (k in store) out[k] = store[k]; });
     return Promise.resolve(out);
   };
+  // Like the real API, a write to local storage tells every onChanged listener
+  // which keys changed, after the write has landed.
+  const changeListeners = [];
   const write = (store) => (obj) => {
+    const before = {};
+    Object.keys(obj).forEach((k) => { if (k in store) before[k] = structuredClone(store[k]); });
     Object.assign(store, structuredClone(obj));
+    if (store === local) {
+      const changes = {};
+      Object.keys(obj).forEach((k) => {
+        changes[k] = { newValue: structuredClone(obj[k]) };
+        if (k in before) changes[k].oldValue = before[k];
+      });
+      queueMicrotask(() => changeListeners.forEach((fn) => fn(changes, "local")));
+    }
     return Promise.resolve();
   };
 
@@ -61,12 +74,13 @@ export function installMockChrome(seed = {}) {
     storage: {
       local: { get: read(local), set: write(local), remove: () => Promise.resolve() },
       session: { get: read(session), set: write(session) },
-      onChanged: { addListener() {} },
+      onChanged: { addListener: (fn) => changeListeners.push(fn) },
     },
     tabs: {
-      query: (q) => Promise.resolve(
-        q && q.active ? openTabs.filter((t) => t.active) : [...openTabs]
-      ),
+      query: (q) => {
+        log.push({ api: "tabs.query", q });
+        return Promise.resolve(q && q.active ? openTabs.filter((t) => t.active) : [...openTabs]);
+      },
       create: ({ url, active }) => {
         const tab = { id: nextTabId++, url, active: active !== false, title: url, windowId: 1 };
         log.push({ api: "tabs.create", url });
@@ -97,6 +111,22 @@ export function installMockChrome(seed = {}) {
     },
     notifications: { create: (...a) => { log.push({ api: "notifications.create", a }); } },
     windows: { onFocusChanged: { addListener() {} }, WINDOW_ID_NONE: -1 },
+    sidePanel: {
+      open: (o) => { log.push({ api: "sidePanel.open", o }); return Promise.resolve(); },
+      setPanelBehavior: (o) => { log.push({ api: "sidePanel.setPanelBehavior", o }); return Promise.resolve(); },
+      setOptions: (o) => { log.push({ api: "sidePanel.setOptions", o }); return Promise.resolve(); },
+    },
+    action: { setPopup: (o) => { log.push({ api: "action.setPopup", o }); return Promise.resolve(); } },
+    // A shortcut the user changed, so a page that hard-codes the default shows up.
+    commands: {
+      getAll: () => Promise.resolve([{ name: "open-side-panel", shortcut: "Ctrl+Shift+Y", description: "Open Tabbit" }]),
+      onCommand: { addListener() {} },
+    },
+    contextMenus: {
+      create: (o) => { log.push({ api: "contextMenus.create", o }); },
+      removeAll: () => { log.push({ api: "contextMenus.removeAll" }); return Promise.resolve(); },
+      onClicked: { addListener() {} },
+    },
   };
 
   globalThis.chrome = chrome;

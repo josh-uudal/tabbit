@@ -56,66 +56,94 @@
     U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
+/* Doto: the dot-matrix display face. Countdowns and status flaps only — it is
+   a board, not body text, and stops being legible below ~13px. */
+@font-face {
+  font-family: 'Doto';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/doto-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+2014, U+2212;
+}
+
 :root {
   /* Tell the browser this is a dark UI: native form controls, the date
      picker, and scrollbars all render dark instead of light. */
   color-scheme: dark;
 
-  /* --- Surfaces (near-black, layered) --- */
-  --bg-base:     #0D0D0D;   /* app background */
-  --bg-surface:  #161618;   /* raised sections */
-  --bg-card:     #1E1E22;   /* cards, inputs, badges */
-  --bg-hover:    #2A2A30;   /* hover state */
+  /* --- Surfaces (warm black, layered) --- */
+  --bg-base:     #0B0A08;   /* app background */
+  --bg-surface:  #15130F;   /* raised sections */
+  --bg-card:     #1C1915;   /* cards, inputs, tiles */
+  --bg-hover:    #26221C;   /* hover state */
 
   /* --- Borders (hairline) --- */
-  --border:        #1E1E22; /* default divider */
-  --border-strong: #2A2A30; /* emphasis / hover */
+  --border:        #2A261F;
+  --border-strong: #3A342A;
 
   /* --- Text ---
-     Contrast against --bg-base / --bg-card (WCAG needs 4.5 for body text,
-     3.0 for large or non-text). Keep every value here at or above those
-     floors — these four are applied ~90 times, so a token that's too dark
-     makes whole screens unreadable at once.
-       primary   15.9 / 13.6   secondary  7.1 / 6.0
-       tertiary   5.7 /  4.9   faint      3.9 / 3.3  (decoration only) */
-  --text-primary:   #E8E8EA;
-  --text-secondary: #9B9BA5;
-  --text-tertiary:  #8A8A94;
-  /* Below body-text AA on purpose: separators, placeholders, disabled marks.
-     Never put words the user needs to read on this. */
-  --text-faint:     #6E6E78;
+     Contrast against --bg-base / --bg-card:
+       primary   15.6 / 13.9   secondary  7.4 / 6.6
+       tertiary   5.3 /  4.7   faint      3.6 / 3.3  (decoration only) */
+  --text-primary:   #EDE6D6;
+  --text-secondary: #A69E8C;
+  --text-tertiary:  #8C8472;
+  --text-faint:     #6E6758;
 
-  /* --- Accent (indigo) --- */
-  --accent:      #6366F1;   /* fills and borders */
-  --accent-dim:  #4F52D6;
-  --accent-soft: #6366F133;  /* 20% alpha — focus rings, selected-row tint */
-  --on-accent:   #FFFFFF;   /* text/icons placed on the accent */
-  /* The accent is only 3.7:1 on a card, so accent-colored TEXT gets a lighter
-     tint (5.7:1). Fills keep --accent; words use this. */
-  --accent-text: #8B8DF7;
+  /* --- Accent (amber) --- actions and "boarding", nothing else */
+  --accent:      #FFB000;
+  --accent-dim:  #E09A00;
+  --accent-soft: #FFB00033;
+  --on-accent:   #1A1200;   /* dark: white on amber fails contrast */
+  --accent-text: #FFC24D;   /* amber words on dark surfaces, 10.9:1 on a card */
 
   /* --- Semantic status --- */
-  --success: #4ECB8D;
+  --success: #9DBF8A;
   --warning: #F0A05E;
-  --danger:  #E55B5B;
+  --danger:  #FF6A4D;
 
-  /* --- Tab group colors --- */
-  --group-blue:   #3B82F6;
-  --group-red:    #EF4444;
-  --group-yellow: #F59E0B;
-  --group-green:  #10B981;
-  --group-pink:   #EC4899;
-  --group-purple: #8B5CF6;
+  /* --- Departure status (see lib/departures.js) --- */
+  --status-delayed:      #FF6A4D;   /* text, 6.2:1 on a card */
+  --status-delayed-fill: #FF5A3C;   /* flap fill */
+  --on-status:           #1A0600;   /* words on that fill */
+  --status-boarding:     var(--accent);
+  --status-ontime:       #9DBF8A;   /* 8.6:1 on a card */
+  --status-ontime-line:  #3A4A33;   /* the on-time flap's outline */
+  --status-idle:         #C9A45C;   /* a collection untouched for 30+ days */
+
+  /* --- Tab group colors (keep in sync with GROUP_COLORS in constants.js) ---
+     "yellow" renders cyan: amber is the accent now, and a yellow label beside
+     an amber "boarding" flap reads as the same thing. The key stays, so saved
+     groups keep their colour without a migration. */
+  --group-blue:   #5B9BFF;
+  --group-red:    #E5484D;
+  --group-yellow: #2FC1D3;
+  --group-green:  #59C96B;
+  --group-pink:   #F06BA8;
+  --group-purple: #A78BFA;
 
   /* --- Typography --- */
-  --font-ui:   'Geist', system-ui, -apple-system, sans-serif;
-  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-ui:      'Geist', system-ui, -apple-system, sans-serif;
+  --font-mono:    'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-display: 'Doto', var(--font-mono);
 
-  /* --- Radii (soft rounded) --- */
-  --radius-sm: 5px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  /* Type scale. Every font-size in the app is one of these. */
+  --text-2xs: 10px;
+  --text-xs:  11px;
+  --text-sm:  12px;
+  --text-md:  13px;
+  --text-base: 14px;
+  --text-lg:  16px;
+  --text-xl:  20px;
+  --text-2xl: 26px;
+  --text-board: 40px;   /* the header's departure tiles */
+
+  /* --- Radii (tight, board-like) --- */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
 
   /* --- Spacing scale --- */
   --space-1: 4px;
@@ -147,7 +175,7 @@ body {
   border-radius: 5px;
   border: 2px solid var(--bg-base);
 }
-::-webkit-scrollbar-thumb:hover { background: #3A3A42; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
 
 /* Make the native date picker's calendar icon visible on dark surfaces. */
 input[type="datetime-local"]::-webkit-calendar-picker-indicator {
@@ -257,3 +285,68 @@ input[type="checkbox"].check:disabled { opacity: 0.4; cursor: default; }
   input[type="checkbox"].check::after,
   input[type="checkbox"].check:checked::after { transition: none; }
 }
+
+/* ============================================================
+   Departure board — painted by lib/departures.js (paintDeparture).
+   Every painted element carries .dep and data-kind; the kind sets
+   --dep-color, and the flap its fill.
+     .dep-short  compact mono countdown ("17:58", "3d", "+1d")
+     .dep-flap   status label, uppercased here, sentence case in markup
+     .dep-tiles  split-flap tiles; size it with font-size on the element
+   ============================================================ */
+.dep { --dep-color: var(--text-tertiary); }
+.dep[data-kind="delayed"]  { --dep-color: var(--status-delayed); }
+.dep[data-kind="boarding"] { --dep-color: var(--status-boarding); }
+.dep[data-kind="ontime"]   { --dep-color: var(--text-primary); }
+.dep[data-kind="departed"] { --dep-color: var(--status-ontime); }
+
+.dep-short {
+  font-family: var(--font-mono); font-weight: 500;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  color: var(--dep-color);
+}
+
+.dep-flap {
+  display: inline-flex; align-items: center; flex: none;
+  font-family: var(--font-display); font-weight: 900; font-size: var(--text-md);
+  letter-spacing: 0.06em; text-transform: uppercase; line-height: 1;
+  padding: 4px 7px 3px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong); background: transparent;
+  color: var(--text-secondary); white-space: nowrap;
+}
+.dep-flap[data-kind="delayed"]  { background: var(--status-delayed-fill); border-color: var(--status-delayed-fill); color: var(--on-status); }
+.dep-flap[data-kind="boarding"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.dep-flap[data-kind="ontime"]   { color: var(--status-ontime); border-color: var(--status-ontime-line); }
+.dep-flap[data-kind="departed"] { color: var(--status-ontime); }
+.dep-flap[data-kind="idle"]     { color: var(--status-idle); border-color: var(--status-idle); }
+
+.dep-tiles {
+  display: inline-flex; align-items: center; gap: 0.12em;
+  font-family: var(--font-display); font-weight: 900; line-height: 1;
+  color: var(--dep-color);
+}
+.dep-tiles[data-kind="none"] { --dep-color: var(--text-faint); }
+.dep-tile {
+  position: relative; display: inline-grid; place-items: center;
+  width: 0.92em; height: 1.3em;
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+/* The hinge: one dark line across the middle is what makes a tile a flap. */
+.dep-tile::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 50%;
+  height: 1px; background: var(--bg-base);
+}
+/* One frame of the first-load flip (lib/departures.js spinIn): the card folds
+   flat at the hinge and drops back with the next character on it. */
+.dep-tile.is-flip { animation: dep-flip 55ms ease-in; }
+@keyframes dep-flip {
+  0%   { transform: perspective(120px) rotateX(0deg); }
+  50%  { transform: perspective(120px) rotateX(-80deg); }
+  100% { transform: perspective(120px) rotateX(0deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dep-tile.is-flip { animation: none; }
+}
+.dep-sep { width: 0.32em; text-align: center; color: var(--text-faint); }
+.dep-gap { width: 0.3em; }

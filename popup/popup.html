@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <link rel="stylesheet" href="popup.css" />
+  <link rel="stylesheet" href="panel.css" />
 </head>
 <body>
   <div class="app">
@@ -10,9 +11,16 @@
     <!-- Header: identity + the two things you can start here -->
     <header class="header">
       <div class="brand">
-        <img class="brand-logo" src="../icons/icon48.png" alt="" width="18" height="18" />
+        <span class="brand-mark" aria-hidden="true">T</span>
         <span class="brand-name">Tabbit</span>
+        <span id="clock" class="brand-clock" aria-hidden="true"></span>
       </div>
+      <!-- Side panel only: search every saved tab. Hidden in the popup by panel.css. -->
+      <label class="panel-search" hidden>
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="panel-search" type="search" placeholder="Search tabs" aria-label="Search saved tabs" autocomplete="off" />
+        <kbd aria-hidden="true">Ctrl K</kbd>
+      </label>
       <div class="header-right">
         <div class="view-wrap">
           <button id="view-btn" class="btn-view" title="Layout and density" aria-haspopup="true" aria-expanded="false">
@@ -25,7 +33,7 @@
             <span class="view-pop-label">Layout</span>
             <button type="button" class="view-opt" data-layout="list" role="menuitemradio">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
-              <span class="view-opt-text"><b>List</b><em>Every group, all tabs</em></span>
+              <span class="view-opt-text"><b>Board</b><em>Every group, soonest first</em></span>
               <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
             </button>
             <button type="button" class="view-opt" data-layout="switcher" role="menuitemradio">
@@ -34,9 +42,22 @@
               <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
             </button>
 
+            <div class="view-pop-divider" data-rows-only></div>
+            <span class="view-pop-label" data-rows-only>Rows</span>
+            <button type="button" class="view-opt" data-rows="comfortable" role="menuitemradio">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/></svg>
+              <span class="view-opt-text"><b>Comfortable</b><em>Countdown, status, what's next</em></span>
+              <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            </button>
+            <button type="button" class="view-opt" data-rows="compact" role="menuitemradio">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 10h18M3 15h18M3 20h18"/></svg>
+              <span class="view-opt-text"><b>Compact</b><em>One line per group</em></span>
+              <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            </button>
+
             <div class="view-pop-divider"></div>
 
-            <span class="view-pop-label">Density</span>
+            <span class="view-pop-label">Tabs</span>
             <button type="button" class="view-opt" data-density="thumb" role="menuitemradio">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="15" width="18" height="5" rx="1"/></svg>
               <span class="view-opt-text"><b>Thumbnails</b><em>Page previews</em></span>
@@ -54,10 +75,19 @@
             </button>
           </div>
         </div>
-        <button id="save-window-btn" class="btn-new btn-new-ghost" title="Save every tab in this window as a new group">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>
-          Save window
+        <button id="new-group-btn" class="btn-new btn-new-primary" title="Pick tabs from this window for a new group">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          New group
         </button>
+        <!-- Side panel only: its two layouts. Hidden in the popup by panel.css. -->
+        <div id="panel-layout" class="panel-layout" role="group" aria-label="Panel layout" hidden>
+          <button type="button" class="panel-layout-btn" data-panel-layout="icons" aria-pressed="true" title="Icons: every tab as a site icon">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="5" rx="1"/><rect x="10" y="4" width="5" height="5" rx="1"/><rect x="17" y="4" width="4" height="5" rx="1"/><rect x="3" y="14" width="5" height="5" rx="1"/><rect x="10" y="14" width="5" height="5" rx="1"/></svg>
+          </button>
+          <button type="button" class="panel-layout-btn" data-panel-layout="tree" aria-pressed="false" title="Tree: tabs listed under each group">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M8 10h12M8 14h12M4 19h16"/></svg>
+          </button>
+        </div>
         <button id="settings-btn" class="btn-icon" title="Settings &amp; backup">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
@@ -70,8 +100,7 @@
 
       <!-- LIST: every group, every tab, dense rows -->
       <div id="view-list">
-        <div id="groups"></div>
-      </div>
+        <div id="groups"></div>      </div>
 
       <!-- SWITCHER: one group at a time, with previews -->
       <div id="view-switcher" hidden>
@@ -80,15 +109,14 @@
       </div>
 
       <!-- First run lands here, so the empty state carries the action rather
-           than describing one. Nothing else in the popup offers "new group"
-           until there is a group to hang a + chip beside. -->
+           than describing one, alongside the header's New group. -->
       <div id="sw-empty" class="empty" hidden>
         <p>No groups yet.</p>
         <button id="empty-new-btn" class="btn-primary btn-empty-new">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
           New group
         </button>
-        <p class="empty-sub">Pick the tabs you want to keep — they close once saved. Or use <strong>Save window</strong> above to take the whole window at once.</p>
+        <p class="empty-sub">Pick the tabs you want to keep — they close once saved.</p>
       </div>
 
       <section id="archived-section" class="archived-section" hidden>
@@ -177,6 +205,16 @@
     </section>
 
   </div>
+
+  <!-- Shown only while a tab tile is being dragged: drop the tile here to
+       remove it from its group. Fixed to the popup's bottom edge, a sibling of
+       .app because .app scrolls. -->
+  <div id="p-trash" class="trash-bar" hidden>
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
+    <span>Drop here to remove</span>
+  </div>
+
+  <div id="p-toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script type="module" src="popup.js"></script>
 </body>

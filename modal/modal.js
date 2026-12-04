@@ -12,7 +12,7 @@
  * @module modal/modal
  */
 
-import { GROUP_COLORS, GROUP_COLOR_HEX, MODES, REPEATS, DEFAULT_SETTINGS, PREVIEW_STYLES, BOARD_ROW_STYLES, BOARD_NARROW_PX } from "../config/constants.js";
+import { GROUP_COLORS, GROUP_COLOR_HEX, ACCENT, MODES, REPEATS, DEFAULT_SETTINGS, MODAL_TAB_STYLES, BOARD_ROW_STYLES, BOARD_NARROW_PX } from "../config/constants.js";
 import {
   getGroup, getGroups, upsertGroup, updateGroup, deleteGroup, getSettings, updateSettings, nextUndoneTab,
 } from "../lib/storage.js";
@@ -24,6 +24,8 @@ import {
 import { openTrackedTabs } from "../lib/tracking.js";
 import { computeReminderTimes } from "../lib/reminders.js";
 import { formatDate, relativeTime, hostOf, escapeHtml, safeHref } from "../lib/format.js";
+import { paintDeparture, paintVisit, refreshDepartures, compareDepartures, departureTime } from "../lib/departures.js";
+import { resumeTab, pickRandom, leftOffAt, collectionStatus, rediscoverPicks, rediscoverLine } from "../lib/collections.js";
 
 const params = new URLSearchParams(location.search);
 /** The open group. Mutable: the sidebar switches groups in place. */
@@ -48,6 +50,21 @@ let tickGroup = null;
 let settings = { ...DEFAULT_SETTINGS };
 /** Whether the sidebar's archived block is expanded. Cosmetic, so localStorage. */
 let sidebarArchivedOpen = localStorage.getItem("tabbit-side-archived") === "1";
+/** Clocks painted before this moment (performance.now) flip in; see intro(). */
+let introUntil = 0;
+/** Where a tab's "left off at" came from, for its tooltip. */
+const LEFT_OFF_SOURCE = {
+  title: "from the page title",
+  scroll: "from how far you scrolled",
+  note: "from your note",
+};
+/**
+ * The tabs on the Rediscover shelf, drawn when a group opens and on Shuffle —
+ * not on every render, or the shelf would reshuffle under your cursor.
+ */
+let rediscover = { groupId: null, ids: [] };
+/** Which head actions the open group offers; the board hides both. */
+let headActions = { cont: true, random: false };
 /** Whether the detail panel is pinned open as a column instead of overlaying. */
 let drawerPinned = localStorage.getItem("tabbit-drawer-pinned") === "1";
 
@@ -63,32 +80,62 @@ async function init() {
   // A neutral placeholder until the first render decides between board and
   // group — the page may well open straight onto the board.
   document.title = "Tabbit";
+  // Long enough to cover the first render's async rail and board, short
+  // enough that nothing painted by a later click flips.
+  introUntil = performance.now() + 1500;
   settings = await getSettings();
   toggleSidebar(localStorage.getItem("tabbit-sidebar") !== "0");
   setDrawerPinned(drawerPinned);
   wireStaticControls();
   await render({ seedEdits: true });
-  // Live-update the "time left" countdown once a second.
-  setInterval(() => { if (tickGroup) paintTimeLeft(tickGroup); }, 1000);
+  // Re-tick every countdown on the page — header, rail, board — once a second.
+  setInterval(() => refreshDepartures(), 1000);
 }
 
 /**
- * Paint the dock's "time left" label, value, tone, and bar from a group's
- * deadline. Called on every render and once a second by the ticker.
- * @param {import("../lib/models.js").TabGroup} group The group.
- * @returns {void}
+ * Paint options for a clock: spin it into place while the page is still on
+ * its first load, paint it plainly ever after. Re-renders and the ticker
+ * should swap numbers quietly; only opening the page earns the flip.
+ * @returns {{flip: boolean}} Options for paintDeparture.
  */
-function paintTimeLeft(group) {
-  const tl = timeLeft(group);
-  document.getElementById("m-time-label").textContent = tl.label;
-  const text = document.getElementById("m-time-text");
-  text.textContent = tl.text;
-  text.title = group.deadline ? new Date(group.deadline).toLocaleString() : "";
-  const timeBar = document.querySelector(".m-bar-time");
-  timeBar.classList.remove("tone-warning", "tone-danger");
-  if (tl.tone) timeBar.classList.add(tl.tone);
-  document.getElementById("m-time-fill").style.width = `${tl.pct}%`;
+function intro() {
+  return { flip: performance.now() < introUntil };
 }
+
+/** Past this many tabs, segments get too thin to read; the bar goes continuous. */
+const MAX_SEGMENTS = 24;
+
+/**
+ * Progress as a row of segments, one per tab, filled for each done tab — a
+ * departure board's carriages rather than a percentage. Past MAX_SEGMENTS
+ * (or with no tabs) it is one continuous bar.
+ * @param {{tabs: {done: boolean}[]}} group The group (only its tabs are read).
+ * @returns {HTMLElement} The bar.
+ */
+function progressSegments(group) {
+  const total = group.tabs.length;
+  const done = group.tabs.filter((t) => t.done).length;
+  const bar = document.createElement("div");
+  bar.className = "segs";
+  bar.setAttribute("role", "img");
+  bar.setAttribute("aria-label", `${done} of ${total} done`);
+  if (total === 0 || total > MAX_SEGMENTS) {
+    bar.classList.add("is-continuous");
+    const fill = document.createElement("span");
+    fill.className = "seg-fill";
+    fill.style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
+    bar.appendChild(fill);
+    return bar;
+  }
+  for (let i = 0; i < total; i++) {
+    const seg = document.createElement("span");
+    seg.className = "seg" + (i < done ? " is-done" : "");
+    bar.appendChild(seg);
+  }
+  return bar;
+}
+// The harness checks the helper's edges directly.
+window.__tabbitProgressSegments = progressSegments;
 
 /**
  * Wire close, save, open-all, and delete controls.
@@ -99,6 +146,7 @@ function wireStaticControls() {
   document.getElementById("m-save-edits").addEventListener("click", saveEdits);
   document.getElementById("m-open-all").addEventListener("click", openAll);
   document.getElementById("m-continue").addEventListener("click", continueReading);
+  document.getElementById("m-random").addEventListener("click", openRandom);
   document.getElementById("m-delete").addEventListener("click", onDeleteClick);
   document.getElementById("m-pin-toggle").addEventListener("click", togglePin);
   document.getElementById("m-mark-all").addEventListener("click", markAllDone);
@@ -121,6 +169,10 @@ function wireStaticControls() {
   wirePopovers();
   wirePalette();
   document.getElementById("m-summary").addEventListener("click", toggleSettings);
+  // Both follow controls save on the spot; the panel's Save button leaves it be.
+  document.getElementById("m-follow-chip").addEventListener("click", (e) =>
+    setFollow(e.currentTarget.getAttribute("aria-pressed") !== "true"));
+  document.getElementById("m-follow").addEventListener("change", (e) => setFollow(e.target.checked));
   document.getElementById("m-drawer-close").addEventListener("click", closeDrawer);
   document.getElementById("m-drawer-pin").addEventListener("click", () => setDrawerPinned());
   // Re-evaluate on resize: the pin fits or it doesn't, and that can change.
@@ -231,8 +283,10 @@ function wireStaticControls() {
       return;
     }
     if (e.key !== "Escape") return;
-    // Escape backs out of whatever is open, innermost first.
-    if (isAddLinksOpen()) closeAddLinks();
+    // Escape backs out of whatever is open, innermost first. The toast counts
+    // as innermost: it's the newest thing on screen and sits over the header.
+    if (dismissToast()) { /* handled */ }
+    else if (isAddLinksOpen()) closeAddLinks();
     else if (!document.getElementById("m-palette").hidden) closePalette();
     // Pinned, Escape clears the selection but leaves the panel — it's furniture
     // at that point, not something you dismissed into existence.
@@ -262,9 +316,10 @@ function wireStaticControls() {
 
 /** Tooltip for each tab-list density. */
 const STYLE_LABELS = {
+  timetable: "Tab list: timetable — click for thumbnails",
   thumb: "Tab list: thumbnails — click for compact",
   compact: "Tab list: compact — click for minimal",
-  minimal: "Tab list: minimal — click for thumbnails",
+  minimal: "Tab list: minimal — click for timetable",
 };
 
 /** Tooltip for each board row density. */
@@ -292,14 +347,15 @@ function applyStyleButtons() {
 }
 
 /**
- * Advance the tab-list density (thumb → compact → minimal), persist, repaint.
+ * Advance the tab-list density (timetable → thumb → compact → minimal),
+ * persist, repaint.
  * How many columns the cards flow into is not a setting — the grid auto-fills
  * from the window width.
  * @returns {Promise<void>}
  */
 async function cycleTabStyle() {
-  const i = PREVIEW_STYLES.indexOf(settings.modalTabStyle);
-  const next = PREVIEW_STYLES[(i + 1) % PREVIEW_STYLES.length];
+  const i = MODAL_TAB_STYLES.indexOf(settings.modalTabStyle);
+  const next = MODAL_TAB_STYLES[(i + 1) % MODAL_TAB_STYLES.length];
   settings = await updateSettings({ modalTabStyle: next });
   applyStyleButtons();
   await render();
@@ -585,6 +641,26 @@ function isBoard() {
 }
 
 /**
+ * Show the head actions the open group offers (see render), none on the board.
+ * @returns {void}
+ */
+function applyHeadActions() {
+  const board = isBoard();
+  document.getElementById("m-continue").hidden = board || !headActions.cont;
+  document.getElementById("m-random").hidden = board || !headActions.random;
+}
+
+/**
+ * Cut text to a length, ending in "…" when it was cut.
+ * @param {string} text The text.
+ * @param {number} max The longest it may be.
+ * @returns {string}
+ */
+function clip(text, max) {
+  return text.length <= max ? text : text.slice(0, max - 1).trimEnd() + "…";
+}
+
+/**
  * Whether a group's board column is folded to a spine right now — either
  * because it was folded, or because the window is only wide enough for one.
  * @param {string} groupId The group id.
@@ -635,6 +711,7 @@ function applyDetailView(group) {
   document.body.classList.toggle("is-board", board);
   document.getElementById("m-board").hidden = !board;
   document.getElementById("m-tabs").hidden = board;
+  if (board) document.getElementById("m-rediscover").hidden = true;
   document.getElementById("m-dupes").hidden = board || document.getElementById("m-dupes").hidden;
   document.querySelector(".head-status").hidden = board;
   document.querySelector(".tabs-search").hidden = board;
@@ -646,7 +723,7 @@ function applyDetailView(group) {
   document.getElementById("m-tabs-count").hidden = board;
   document.getElementById("m-board-add-wrap").hidden = !board;
   document.getElementById("m-board-fold").hidden = !board;
-  document.getElementById("m-continue").hidden = board;
+  applyHeadActions();
   document.getElementById("m-open-all").hidden = board;
   document.getElementById("m-more").hidden = board;
   document.getElementById("m-color").hidden = board;
@@ -817,6 +894,26 @@ function boardPanel(g) {
     wireSpine(panel, g);
     return panel;
   }
+
+  // The column's departure sits under its name: the board is where you compare
+  // groups, and when each one leaves is the comparison that matters.
+  const dep = document.createElement("div");
+  dep.className = "board-panel-dep";
+  const tiles = document.createElement("div");
+  const flap = document.createElement("span");
+  // A collection's column shows its last visit, as the rail and header do.
+  if (g.deadline == null) {
+    paintVisit(tiles, g.lastOpenedAt ?? null, "tiles", intro());
+    paintVisit(flap, g.lastOpenedAt ?? null, "flap");
+  } else {
+    paintDeparture(tiles, g, "tiles", intro());
+    paintDeparture(flap, g, "flap");
+  }
+  dep.append(tiles, flap);
+  const segs = progressSegments(g);
+  segs.style.setProperty("--seg-color", GROUP_COLOR_HEX[g.color]);
+  dep.appendChild(segs);
+  panel.appendChild(dep);
 
   const body = document.createElement("div");
   body.className = "board-panel-body";
@@ -1471,6 +1568,18 @@ async function openBoardAdd() {
 // ============================================================
 
 /**
+ * A section heading in the rail.
+ * @param {string} label Sentence-case heading.
+ * @returns {HTMLElement} The heading row.
+ */
+function sideSection(label) {
+  const head = document.createElement("div");
+  head.className = "side-head";
+  head.innerHTML = `<span class="side-title">${escapeHtml(label)}</span>`;
+  return head;
+}
+
+/**
  * Paint the sidebar from storage: active groups first (pinned, then most
  * recently opened), archived tucked underneath. The open group is highlighted.
  * @returns {Promise<void>}
@@ -1482,7 +1591,12 @@ async function renderSidebar() {
     (a, b) => Number(b.pinned) - Number(a.pinned) ||
       (b.lastOpenedAt ?? b.createdAt) - (a.lastOpenedAt ?? a.createdAt)
   );
-  const active = sort(groups.filter((g) => !g.archived));
+  const active = groups.filter((g) => !g.archived);
+  // Departures run soonest first, finished ones last — overdue ones are
+  // earliest, so they lead. Pinning doesn't outrank a deadline; it still
+  // orders the collections.
+  const departures = active.filter((g) => g.deadline != null).sort((a, b) => compareDepartures(a, b));
+  const collections = sort(active.filter((g) => g.deadline == null));
   // Only show the archived block if something is in it, or if the group you
   // are looking at is archived — otherwise the page isn't in its own list.
   const archived = sort(groups.filter((g) => g.archived));
@@ -1495,7 +1609,14 @@ async function renderSidebar() {
     list.appendChild(empty);
     return;
   }
-  active.forEach((g) => list.appendChild(sidebarItem(g)));
+  if (departures.length) {
+    list.appendChild(sideSection("Departures"));
+    departures.forEach((g) => list.appendChild(sidebarItem(g, { due: true })));
+  }
+  if (collections.length) {
+    list.appendChild(sideSection("Collections"));
+    collections.forEach((g) => list.appendChild(sidebarItem(g, { visit: true })));
+  }
   if (archived.length === 0) return;
 
   // Keep the block open if you're looking at an archived group — otherwise the
@@ -1516,16 +1637,18 @@ async function renderSidebar() {
   });
   list.appendChild(head);
 
-  if (open) archived.forEach((g) => list.appendChild(sidebarItem(g, true)));
+  if (open) archived.forEach((g) => list.appendChild(sidebarItem(g, { archived: true })));
 }
 
 /**
  * One sidebar row.
  * @param {import("../lib/models.js").TabGroup} g The group.
- * @param {boolean} [archived] Whether it belongs to the archived block.
+ * @param {{archived?: boolean, due?: boolean, visit?: boolean}} [opts] Whether
+ *   it belongs to the archived block, and whether to lead with its departure
+ *   countdown or (a collection) the time since its last visit.
  * @returns {HTMLElement} The row button.
  */
-function sidebarItem(g, archived = false) {
+function sidebarItem(g, { archived = false, due = false, visit = false } = {}) {
   const done = g.tabs.filter((t) => t.done).length;
   const onBoard = settings.boardGroupIds.includes(g.id);
   // On the board, no single group is what you are looking at — so nothing in
@@ -1541,6 +1664,12 @@ function sidebarItem(g, archived = false) {
   btn.setAttribute("aria-current", String(current));
   btn.title = `${g.name} — ${done}/${g.tabs.length} done` +
     (onBoard ? "\nOn the board — drag its column back here to take it off" : "");
+
+  const dueEl = document.createElement("span");
+  dueEl.className = "side-due";
+  if (due) paintDeparture(dueEl, g, "short", intro());
+  else if (visit) paintVisit(dueEl, g.lastOpenedAt ?? null, "short", intro());
+  const lead = due || visit ? [dueEl] : [];
 
   const dot = document.createElement("span");
   dot.className = "side-dot";
@@ -1558,9 +1687,9 @@ function sidebarItem(g, archived = false) {
     const pip = document.createElement("span");
     pip.className = "side-onboard";
     pip.innerHTML = `<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="16" rx="1"/></svg>`;
-    btn.append(dot, name, pip, count);
+    btn.append(...lead, dot, name, pip, count);
   } else {
-    btn.append(dot, name, count);
+    btn.append(...lead, dot, name, count);
   }
 
   btn.addEventListener("click", async () => {
@@ -2044,7 +2173,7 @@ function summaryText(group) {
   if (group.repeat && group.repeat !== "none") {
     parts.push(`Repeats ${(REPEATS[group.repeat]?.label ?? group.repeat).toLowerCase()}`);
   }
-  if (group.followNavigation) parts.push("Follows navigation");
+  // Following isn't summarised here: the chip beside this line shows it.
   if (group.pinned) parts.push("Pinned");
   if (group.tags.length) parts.push(group.tags.map((t) => `#${t}`).join(" "));
   return parts.join("  ·  ");
@@ -2099,6 +2228,16 @@ async function render({ seedEdits = false } = {}) {
   document.getElementById("m-title").textContent = group.name;
   document.getElementById("m-tabs-badge").textContent = `${group.tabs.length} tabs`;
   document.getElementById("m-summary-text").textContent = summaryText(group);
+  // Follow saves on the spot, so both its controls mirror storage on every
+  // render rather than holding an unsaved edit like the rest of the panel.
+  const following = !!group.followNavigation;
+  const chip = document.getElementById("m-follow-chip");
+  chip.setAttribute("aria-pressed", String(following));
+  chip.title = following
+    ? "Saved links move with you as you browse on the same site. Click to stop."
+    : "Browse on from a reopened tab and its saved link moves with you (same site only, always revertible).";
+  document.getElementById("m-follow-chip-label").textContent = following ? "Following navigation" : "Follow navigation";
+  document.getElementById("m-follow").checked = following;
 
   // Reflect the group in the browser tab's own favicon, so the tab strip is
   // recognizable instead of showing the raw modal URL. The title is set later,
@@ -2112,15 +2251,35 @@ async function render({ seedEdits = false } = {}) {
     closeDrawer();
   }
 
-  // Header status: progress + time-left bars
+  // Header status: progress + departure board, or — for a collection, which
+  // has nowhere to be by any time — what kind it is and its last visit.
   const doneCount = group.tabs.filter((t) => t.done).length;
   const total = group.tabs.length;
-  const donePct = total ? Math.round((doneCount / total) * 100) : 0;
-  document.getElementById("m-progress-text").textContent = `${doneCount} / ${total} done`;
-  document.getElementById("m-bar-fill").style.width = `${donePct}%`;
-
+  const collection = group.deadline == null;
+  const flap = document.getElementById("m-dep-flap");
+  const tiles = document.getElementById("m-dep-tiles");
   tickGroup = group;
-  paintTimeLeft(group);
+  if (collection) {
+    const kind = group.followNavigation ? "follows navigation" : "bookmarks";
+    document.getElementById("m-progress-label").textContent = "Collection";
+    document.getElementById("m-progress-text").textContent =
+      `${total} ${total === 1 ? "tab" : "tabs"} · ${kind}`;
+    document.getElementById("m-progress").replaceChildren();
+    paintVisit(flap, group.lastOpenedAt ?? null, "flap");
+    paintVisit(tiles, group.lastOpenedAt ?? null, "tiles", intro());
+    paintVisit(document.getElementById("m-dep-label"), group.lastOpenedAt ?? null, "spoken");
+  } else {
+    document.getElementById("m-progress-label").textContent = "Progress";
+    document.getElementById("m-progress-text").textContent = `${doneCount} / ${total} done`;
+    document.getElementById("m-progress").replaceChildren(progressSegments(group));
+    paintDeparture(flap, group, "flap");
+    paintDeparture(tiles, group, "tiles", intro());
+    // Clear any visit marks, or the ticker would repaint a last-visit over it.
+    const label = document.getElementById("m-dep-label");
+    delete label.dataset.visitAs;
+    delete label.dataset.visitAt;
+    label.textContent = departureTime(group.deadline);
+  }
 
   // Edit fields — only seed on initial open so re-renders triggered by tab
   // actions don't clobber the user's unsaved edits.
@@ -2130,7 +2289,6 @@ async function render({ seedEdits = false } = {}) {
     edit.tags = [...(group.tags ?? [])];
     document.getElementById("m-deadline").value = toLocalDatetimeInput(group.deadline);
     document.getElementById("m-count").value = String(group.reminderCount);
-    document.getElementById("m-follow").checked = !!group.followNavigation;
     buildRepeatSelect(group.repeat);
     syncCountStepper();
     buildSwatches();
@@ -2138,22 +2296,42 @@ async function render({ seedEdits = false } = {}) {
     buildTags();
   }
 
-  // "Continue" is meaningless once everything is ticked off.
-  const nextUp = nextUndoneTab(group);
+  // "Continue" is meaningless once everything is ticked off. A following
+  // collection resumes the tab you were last in instead; a bookmark collection
+  // has no order to continue in, so it offers a random pick as its main action.
   const cont = document.getElementById("m-continue");
-  cont.disabled = !nextUp;
-  cont.title = nextUp ? `Open "${nextUp.title}"` : "Every tab in this group is done";
+  const contLabel = document.getElementById("m-continue-label");
+  const random = document.getElementById("m-random");
+  if (collection) {
+    const resume = group.followNavigation ? resumeTab(group) : null;
+    headActions = { cont: !!resume, random: true };
+    cont.disabled = !resume;
+    contLabel.textContent = resume ? `Resume ${clip(resume.title, 24)}` : "Continue";
+    cont.title = resume ? `Open "${resume.title}"` : "";
+    random.disabled = group.tabs.length === 0;
+    random.classList.toggle("btn-head-primary", !resume);
+    random.classList.toggle("btn-head-ghost", !!resume);
+  } else {
+    const nextUp = nextUndoneTab(group);
+    headActions = { cont: true, random: false };
+    cont.disabled = !nextUp;
+    contLabel.textContent = "Continue";
+    cont.title = nextUp ? `Open "${nextUp.title}"` : "Every tab in this group is done";
+  }
+  applyHeadActions();
 
   // The tabs: duplicate banner + cards (sorted, then text-filtered)
   renderDupeBanner(group);
+  renderRediscover(group);
   const visible = sortedTabs(group).filter((t) => matchesQuery(t));
   document.getElementById("m-tabs-count").textContent =
     tabQuery ? `${visible.length} / ${total}` : `${total} total`;
   const tabsHost = document.getElementById("m-tabs");
-  const compactStyle = settings.modalTabStyle !== "thumb";
+  const tabStyle = settings.modalTabStyle;
   tabsHost.className = "tabs-stack" +
-    (compactStyle ? " is-compact" : "") +
-    (settings.modalTabStyle === "minimal" ? " is-minimal" : "");
+    (tabStyle !== "thumb" ? " is-compact" : "") +
+    (tabStyle === "minimal" ? " is-minimal" : "") +
+    (tabStyle === "timetable" ? " is-timetable" : "");
   tabsHost.innerHTML = "";
   if (visible.length === 0) {
     const empty = document.createElement("div");
@@ -2168,8 +2346,8 @@ async function render({ seedEdits = false } = {}) {
     // Both headers always render when the group has tabs, even at zero — they
     // are the drop targets for changing a tab's state, and a target that only
     // appears once you've already ticked something is no use.
-    tabsHost.appendChild(renderTabSection(group, "inprogress", "In progress", inProgress, canDrag));
-    tabsHost.appendChild(renderTabSection(group, "done", "Done", done, canDrag));
+    tabsHost.appendChild(renderTabSection(group, "inprogress", "In progress", inProgress, canDrag, inProgress.length > 0));
+    tabsHost.appendChild(renderTabSection(group, "done", "Done", done, canDrag, inProgress.length === 0));
   }
 
   // Repaint the panel whenever it's on screen — pinned it's always on screen.
@@ -2225,8 +2403,8 @@ function buildSwatches() {
     el.type = "button";
     el.className = "swatch" + (c.key === edit.color ? " is-active" : "");
     el.style.background = c.hex;
-    el.title = c.key;
-    el.setAttribute("aria-label", `${c.key} group color`);
+    el.title = c.label;
+    el.setAttribute("aria-label", `${c.label} group color`);
     el.setAttribute("aria-pressed", String(c.key === edit.color));
     // Direct manipulation: picking a colour from the popover applies it now
     // rather than waiting for a Save button on a panel you may not have open.
@@ -2346,7 +2524,7 @@ async function saveEdits() {
   group.reminderCount = count;
   group.reminderMode = edit.mode;
   group.tags = [...edit.tags];
-  group.followNavigation = document.getElementById("m-follow").checked;
+  // followNavigation is left as stored: its controls save themselves (setFollow).
 
   const repeat = document.getElementById("m-repeat").value;
   // Starting a cycle now anchors it to today, so a group set to "weekly" on a
@@ -2378,9 +2556,10 @@ async function saveEdits() {
  * @param {import("../lib/models.js").TabGroup} group The owning group.
  * @param {import("../lib/models.js").SavedTab} tab The tab to render.
  * @param {boolean} draggable Whether this card can be drag-reordered.
+ * @param {number} [index] Position in its section, for the timetable's No. column.
  * @returns {HTMLElement} The card element.
  */
-function renderTabCard(group, tab, draggable) {
+function renderTabCard(group, tab, draggable, index = 0) {
   const card = document.createElement("div");
   card.dataset.tabId = tab.id;
   card.className =
@@ -2425,6 +2604,13 @@ function renderTabCard(group, tab, draggable) {
   } else if (tab.lastOpenedAt) {
     meta.push(`<span>Opened ${relativeTime(tab.lastOpenedAt)}</span>`);
   }
+  // A collection's tab says where you left off: from the followed title, how
+  // far you scrolled, or your note (lib/collections decides which).
+  const collection = group.deadline == null;
+  const leftOff = collection ? leftOffAt(tab) : null;
+  const leftOffHtml = leftOff
+    ? `<span class="tab-leftoff mono" data-source="${leftOff.source}" title="Left off at ${escapeHtml(leftOff.text)} — ${LEFT_OFF_SOURCE[leftOff.source]}">${escapeHtml(leftOff.text)}</span>`
+    : "";
   const noteBadge = (tab.note ?? "").trim()
     ? `<span class="tab-card-note" title="Has a note"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>`
     : "";
@@ -2435,10 +2621,23 @@ function renderTabCard(group, tab, draggable) {
       tab.syncedAt ? `Followed ${relativeTime(tab.syncedAt)}`
         : tab.lastOpenedAt ? `Opened ${relativeTime(tab.lastOpenedAt)}` : ""].filter(Boolean).join(" · ");
     card.title = `${tab.title}\n${metaPlain}`;
+  } else if (style === "timetable") {
+    // The timetable has its own Saved column, so the meta line is just where
+    // the tab lives and, if you left one, the first line of its note.
+    const noteLine = (tab.note ?? "").trim().split("\n")[0];
+    body.innerHTML = `
+      <div class="tab-card-title">${escapeHtml(tab.title)}</div>
+      <div class="tab-card-meta">
+        ${leftOffHtml}
+        <span class="tab-card-host">${escapeHtml(host)}</span>
+        ${noteLine && leftOff?.source !== "note" ? `<span class="tab-card-noteline">“${escapeHtml(noteLine)}”</span>` : ""}
+      </div>
+    `;
   } else {
     body.innerHTML = `
       <div class="tab-card-title">${escapeHtml(tab.title)}</div>
       <div class="tab-card-meta">
+        ${leftOffHtml}
         ${meta.join('<span class="tab-card-meta-dot">·</span>')}
         ${noteBadge}
       </div>
@@ -2479,8 +2678,107 @@ function renderTabCard(group, tab, draggable) {
     }
   }
 
+  if (style === "timetable") {
+    const no = document.createElement("span");
+    no.className = "tab-no mono";
+    no.textContent = String(index + 1).padStart(2, "0");
+    const saved = document.createElement("span");
+    saved.className = "tab-saved mono";
+    const status = document.createElement("span");
+    if (collection) {
+      // A collection has no order to work through: when you last went, and
+      // whether you are reading it, finished it, or have let it go idle.
+      saved.textContent = tab.lastOpenedAt ? relativeTime(tab.lastOpenedAt) : "never";
+      const st = collectionStatus(tab, !!group.followNavigation);
+      status.className = `tab-status is-${st.kind}`;
+      status.textContent = st.label;
+    } else {
+      saved.textContent = relativeTime(tab.addedAt);
+      const next = nextUndoneTab(group);
+      const word = tab.done ? "Done" : next && next.id === tab.id ? "Next" : "Queued";
+      status.className = `tab-status is-${word.toLowerCase()}`;
+      status.textContent = word;
+    }
+    card.append(no, check, visual, body, saved, status, actions);
+    return card;
+  }
   card.append(check, visual, body, actions);
   return card;
+}
+
+/**
+ * The Rediscover shelf: up to three tabs from a bookmark collection that you
+ * have not opened (or, never opened, saved) in 30+ days. Only for a bookmark
+ * collection, in list view, while not filtering. A tab you open leaves the
+ * shelf on the next render, because it is no longer stale; once all of them
+ * have, the shelf draws again.
+ * @param {import("../lib/models.js").TabGroup} group The open group.
+ * @returns {void}
+ */
+function renderRediscover(group) {
+  const shelf = document.getElementById("m-rediscover");
+  if (group.deadline != null || group.followNavigation || isBoard() || tabQuery) {
+    shelf.hidden = true;
+    return;
+  }
+  const stale = new Set(rediscoverPicks(group, Date.now(), Infinity).map((t) => t.id));
+  rediscover.ids = rediscover.ids.filter((id) => stale.has(id));
+  // A new group, or a shelf you have emptied by opening everything on it.
+  if (rediscover.groupId !== group.id || !rediscover.ids.length) {
+    rediscover = { groupId: group.id, ids: rediscoverPicks(group).map((t) => t.id) };
+  }
+  const picks = rediscover.ids.map((id) => group.tabs.find((t) => t.id === id));
+  shelf.hidden = picks.length === 0;
+  if (!picks.length) return;
+
+  const head = document.createElement("div");
+  head.className = "rd-head";
+  const label = document.createElement("span");
+  label.className = "rd-label";
+  label.textContent = "Rediscover · not opened in 30+ days";
+  const shuffle = document.createElement("button");
+  shuffle.type = "button";
+  shuffle.className = "rd-shuffle";
+  shuffle.textContent = "Shuffle";
+  shuffle.addEventListener("click", async () => {
+    const fresh = await loadGroup();
+    if (!fresh) return;
+    rediscover = { groupId: fresh.id, ids: rediscoverPicks(fresh).map((t) => t.id) };
+    renderRediscover(fresh);
+  });
+  head.append(label, shuffle);
+
+  const cards = document.createElement("div");
+  cards.className = "rd-cards";
+  for (const tab of picks) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "rd-card";
+    card.dataset.tabId = tab.id;
+    card.title = `Open "${tab.title}"`;
+    const top = document.createElement("span");
+    top.className = "rd-top";
+    const host = document.createElement("span");
+    host.className = "rd-host mono";
+    host.textContent = hostOf(tab.url);
+    top.append(tabCardFavicon(tab), host);
+    const title = document.createElement("span");
+    title.className = "rd-title";
+    title.textContent = tab.title;
+    const when = document.createElement("span");
+    when.className = "rd-when";
+    when.textContent = rediscoverLine(tab);
+    card.append(top, title, when);
+    card.addEventListener("click", async () => {
+      const fresh = await loadGroup();
+      const target = fresh?.tabs.find((t) => t.id === tab.id);
+      if (!target) return;
+      await openTab(fresh, target);
+      await selectTab(target.id);
+    });
+    cards.appendChild(card);
+  }
+  shelf.replaceChildren(head, cards);
 }
 
 /**
@@ -2514,9 +2812,11 @@ function tabCardFavicon(tab) {
  * @param {string} label Section heading text.
  * @param {import("../lib/models.js").SavedTab[]} tabs The section's tabs.
  * @param {boolean} draggable Whether the section's cards can be reordered.
+ * @param {boolean} [withHead] Lead with the timetable's column heads — once per
+ *   list, over the first section that has rows.
  * @returns {HTMLElement} The section element.
  */
-function renderTabSection(group, key, label, tabs, draggable) {
+function renderTabSection(group, key, label, tabs, draggable, withHead = false) {
   const section = document.createElement("section");
   section.className = "tab-section";
   // Done starts folded: it's a record, not a workspace. Giving it a permanent
@@ -2545,7 +2845,14 @@ function renderTabSection(group, key, label, tabs, draggable) {
 
   const body = document.createElement("div");
   body.className = "tab-section-body";
-  tabs.forEach((tab) => body.appendChild(renderTabCard(group, tab, draggable)));
+  if (settings.modalTabStyle === "timetable" && withHead && tabs.length) {
+    const head = document.createElement("div");
+    head.className = "tt-head";
+    const when = group.deadline == null ? "Last visit" : "Saved";
+    head.innerHTML = `<span>No.</span><span>Tab</span><span>${when}</span><span>Status</span>`;
+    body.appendChild(head);
+  }
+  tabs.forEach((tab, i) => body.appendChild(renderTabCard(group, tab, draggable, i)));
 
   section.append(head, body);
   return section;
@@ -2869,6 +3176,9 @@ function sortedTabs(group) {
     case "added-asc":  return tabs.sort((a, b) => a.addedAt - b.addedAt);
     case "title":      return tabs.sort((a, b) => a.title.localeCompare(b.title));
     case "host":       return tabs.sort((a, b) => hostOf(a.url).localeCompare(hostOf(b.url)));
+    // Never opened counts as the longest unvisited.
+    case "visited-desc": return tabs.sort((a, b) => (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0));
+    case "visited-asc":  return tabs.sort((a, b) => (a.lastOpenedAt ?? 0) - (b.lastOpenedAt ?? 0));
     default:           return tabs;
   }
 }
@@ -3255,6 +3565,8 @@ async function revertFollow(group, tab) {
     syncedAt: tab.syncedAt,
     originalUrl: tab.originalUrl,
     originalTitle: tab.originalTitle,
+    scrollY: tab.scrollY,
+    scrollPct: tab.scrollPct,
   };
 
   tab.url = tab.originalUrl;
@@ -3263,6 +3575,9 @@ async function revertFollow(group, tab) {
   tab.originalUrl = null;
   tab.originalTitle = null;
   tab.syncedAt = null;
+  // How far down the followed page you were says nothing about the original.
+  tab.scrollY = 0;
+  tab.scrollPct = null;
 
   await pinPreviews([tab.previewKey]);
   await unpinPreviews([followed.previewKey]);
@@ -3539,6 +3854,31 @@ function renderControlsCard(group) {
 }
 
 /**
+ * Turn following on or off for the open group, saving at once.
+ * @param {boolean} on Whether the group should follow navigation.
+ * @returns {Promise<void>}
+ */
+async function setFollow(on) {
+  // Through updateGroup: the worker may be mid-write on this group for a
+  // followed page change, and a stale copy written back would undo it.
+  const set = (value) => updateGroup(GROUP_ID, (g) => {
+    if (!!g.followNavigation === value) return false;
+    g.followNavigation = value;
+  });
+  const stored = await set(on);
+  if (!stored) { await render(); return; }
+  // Tabs already open were never linked to the group, so following starts
+  // with the next one opened from here.
+  showToast(on
+    ? "Following navigation from the next time you open a tab from this group"
+    : "No longer following navigation", {
+    actionLabel: "Undo",
+    onAction: async () => { await set(!on); await render(); },
+  });
+  await render();
+}
+
+/**
  * Toggle the pinned flag for the open group.
  * @returns {Promise<void>}
  */
@@ -3642,13 +3982,28 @@ async function openTab(group, tab) {
 async function continueReading() {
   const group = await loadGroup();
   if (!group) return;
-  const tab = nextUndoneTab(group);
+  // A following collection's button reads "Resume …": open the tab it names.
+  const tab = group.deadline == null && group.followNavigation ? resumeTab(group) : nextUndoneTab(group);
   if (!tab) {
     showToast("Every tab in this group is done");
     return;
   }
   await openTab(group, tab);
   // Put the drawer on the tab that just opened, so its note is right there.
+  await selectTab(tab.id);
+}
+
+/**
+ * Open one tab from the group at random — for a collection you dip into rather
+ * than work through. Never the one you opened last, unless it is the only one.
+ * @returns {Promise<void>}
+ */
+async function openRandom() {
+  const group = await loadGroup();
+  if (!group) return;
+  const tab = pickRandom(group);
+  if (!tab) return;
+  await openTab(group, tab);
   await selectTab(tab.id);
 }
 
@@ -3779,7 +4134,7 @@ function thumbLetter(tab) {
  * @returns {void}
  */
 function setFavicon(colorKey) {
-  const hex = GROUP_COLOR_HEX[colorKey] ?? "#6366F1";
+  const hex = GROUP_COLOR_HEX[colorKey] ?? ACCENT;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="${hex}"/></svg>`;
   let link = document.querySelector("link[rel='icon']");
   if (!link) {
@@ -3788,33 +4143,6 @@ function setFavicon(colorKey) {
     document.head.appendChild(link);
   }
   link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-
-/**
- * Format a group's deadline as a {label, text, pct, tone} bundle.
- * @param {import("../lib/models.js").TabGroup} group The group.
- * @returns {{label: string, text: string, pct: number, tone: string|null}}
- */
-function timeLeft(group) {
-  if (!group.deadline) return { label: "Time left", text: "No deadline", pct: 0, tone: null };
-  const now = Date.now();
-  const total = group.deadline - group.createdAt;
-  const remaining = group.deadline - now;
-  if (remaining <= 0) return { label: "Time left", text: "Overdue", pct: 0, tone: "tone-danger" };
-  const pct = total > 0 ? Math.round((remaining / total) * 100) : 0;
-  const secs = Math.floor(remaining / 1000);
-  const mins = Math.floor(secs / 60);
-  const hours = Math.floor(mins / 60);
-  const days = Math.floor(hours / 24);
-  let text;
-  // Seconds only matter inside the final hour — a ticking second hand on a
-  // multi-day deadline is just noise.
-  if (days >= 1) text = `${days}d ${hours % 24}h`;
-  else if (hours >= 1) text = `${hours}h ${mins % 60}m`;
-  else if (mins >= 1) text = `${mins}m ${secs % 60}s`;
-  else text = `${secs}s`;
-  const tone = mins < 60 ? "tone-danger" : hours < 24 ? "tone-warning" : null;
-  return { label: "Time left", text, pct: Math.max(0, Math.min(100, pct)), tone };
 }
 
 /**
@@ -3901,10 +4229,33 @@ function showToast(message, { actionLabel, onAction, onExpire = null, duration =
     });
     el.appendChild(btn);
   }
+  // Closing early accepts the change, exactly as letting the timer run out.
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "toast-close";
+  close.title = "Dismiss (Esc)";
+  close.setAttribute("aria-label", "Dismiss");
+  close.innerHTML = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>`;
+  close.addEventListener("click", dismissToast);
+  el.appendChild(close);
   el.hidden = false;
   toastExpire = onExpire;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.hidden = true; flushToastExpire(); }, duration);
+  toastTimer = setTimeout(dismissToast, duration);
+}
+
+/**
+ * Hide the toast now and commit whatever it was holding back. Used by its
+ * close button, Escape, and the timer.
+ * @returns {boolean} True if a toast was showing.
+ */
+function dismissToast() {
+  const el = document.getElementById("m-toast");
+  if (el.hidden) return false;
+  clearTimeout(toastTimer);
+  el.hidden = true;
+  flushToastExpire();
+  return true;
 }
 
 // ---- Two-step delete confirm ------------------------------------------------
