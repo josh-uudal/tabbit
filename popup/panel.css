@@ -67,6 +67,35 @@ body[data-surface="panel"] #view-btn { display: none; }
 .pn-add:hover:not([aria-disabled="true"]) { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 .pn-add[aria-disabled="true"] { cursor: not-allowed; color: var(--text-faint); }
 
+/* ⋯ beside + : every action the group has. Shown on hover and focus like +,
+   and always on archived groups, whose only way back is in that menu. */
+.pn-menu-btn {
+  flex: none; display: grid; place-items: center; width: 20px; height: 20px;
+  padding: 0; border: 0; border-radius: var(--radius-sm);
+  background: none; color: var(--text-secondary); cursor: pointer; opacity: 0;
+}
+.pn-group:hover .pn-menu-btn, .pn-group:focus-within .pn-menu-btn,
+.pt-group:hover .pn-menu-btn, .pt-group:focus-within .pn-menu-btn,
+.pn-menu-btn[aria-expanded="true"], .is-archived .pn-menu-btn { opacity: 1; }
+.pn-menu-btn:hover, .pn-menu-btn[aria-expanded="true"] { background: var(--bg-hover); color: var(--text-primary); }
+
+/* Archived groups, under their own fold at the end: dimmer until pointed at. */
+.pn-arch-head {
+  width: 100%; justify-content: flex-start; gap: 6px; align-items: center;
+  background: none; border: 0; border-top: 0.5px solid var(--border);
+  margin-top: var(--space-2); cursor: pointer; font: inherit; color: var(--text-tertiary);
+}
+.pn-arch-head .pn-sec-count { margin-left: auto; }
+.pn-arch-head:hover .pn-sec-title { color: var(--text-secondary); }
+.pn-arch-chev { flex: none; }
+.pn-arch-head.is-open .pn-arch-chev { transform: rotate(90deg); }
+/* What's being dragged toward the drop bar dims in place. */
+.pn-icon.is-dragging, .pt-tab.is-dragging, .pn-name.is-dragging, .pt-toggle.is-dragging { opacity: 0.4; }
+
+.pn-group.is-archived, .pt-group.is-archived { opacity: 0.72; }
+.pn-group.is-archived:hover, .pn-group.is-archived:focus-within,
+.pt-group.is-archived:hover, .pt-group.is-archived:focus-within { opacity: 1; }
+
 /* Clock over status word, right-aligned. Tiles go flat here: the panel is a
    list, not the board, and boxed tiles would cost a line of height. */
 .pn-time { margin-left: auto; flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }

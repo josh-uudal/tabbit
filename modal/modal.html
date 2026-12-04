@@ -61,6 +61,7 @@
         <h1 id="m-title" class="head-name" tabindex="0" role="button" title="Click to rename">Group</h1>
         <input type="text" id="m-title-input" class="head-name-input" hidden aria-label="Group name" />
 
+        <span id="m-archived-flap" class="archived-flap" hidden>Archived</span>
         <span id="m-tabs-badge" class="group-badge mono"></span>
 
         <div class="head-actions">
@@ -123,22 +124,9 @@
         <div id="m-colors" class="swatches"></div>
       </div>
 
-      <!-- Overflow menu -->
-      <div id="m-menu" class="popover popover-menu" hidden role="menu">
-        <button type="button" id="m-pin-toggle" class="menu-item" role="menuitem">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>
-          <span id="m-pin-label">Pin group</span>
-        </button>
-        <button type="button" id="m-mark-all" class="menu-item" role="menuitem">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
-          <span>Mark all done</span>
-        </button>
-        <div class="menu-divider"></div>
-        <button type="button" id="m-delete" class="menu-item menu-danger" role="menuitem">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
-          <span>Delete group</span>
-        </button>
-      </div>
+      <!-- Overflow menu: filled from lib/group-actions.js on every render, so it
+           lists the same actions as the popup and the side panel. -->
+      <div id="m-menu" class="popover popover-menu" hidden role="menu"></div>
     </header>
 
     <!-- ============ SETTINGS: collapsed until the summary is clicked ======== -->

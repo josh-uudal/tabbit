@@ -14,6 +14,7 @@ import { nextUndoneTab } from "../lib/storage.js";
 import { hostOf, isSaveableUrl } from "../lib/format.js";
 import { paintDeparture, paintVisit, compareDepartures } from "../lib/departures.js";
 import { iconsPerRow, iconOverflow, filterGroups } from "../lib/sidepanel.js";
+import { ACTION_ICONS } from "../lib/group-actions.js";
 
 /**
  * What the panel may do, wired by popup.js to its own actions.
@@ -25,6 +26,13 @@ import { iconsPerRow, iconOverflow, filterGroups } from "../lib/sidepanel.js";
  * @property {(group: object, tab: object, done: boolean) => Promise<void>} toggleDone Tick a tab off or back on.
  * @property {(groupId: string, tabId: string) => Promise<void>} removeTab Remove a tab (with undo).
  * @property {(patch: object) => Promise<void>} saveSettings Persist a settings change.
+ * @property {(anchor: HTMLElement|{x: number, y: number}, group: object) => void} groupMenu
+ *   Open a group's full action menu (the same list as the popup and group page).
+ * @property {(anchor: HTMLElement|{x: number, y: number}, group: object, tab: object) => void} tabMenu
+ *   Open a tab's menu: open, mark done, remove.
+ * @property {(item: object) => void} startDrag A tab or group started being
+ *   dragged: show the Done · Archive · Delete bar for it.
+ * @property {() => void} endDrag The drag ended, dropped or not.
  */
 
 /** Icon size and gap, in px; must match .pn-icon and .pn-icons in panel.css. */
@@ -47,6 +55,10 @@ let resizeWatch = null;
 let openDropId = null;
 /** The groups last rendered, for redrawing locally after a layout change. */
 let lastShown = [];
+/** The archived groups last rendered, likewise. */
+let lastArchived = [];
+/** Whether the archived section is unfolded. Cosmetic, so localStorage. */
+let archivedOpen = readArchivedOpen();
 /** Tree groups whose "+ N more" was clicked. Not saved: it's this sitting only. */
 const treeShowAll = new Set();
 /** Tabs a tree group lists before "+ N more". */
@@ -138,11 +150,13 @@ function own(g) {
  * Render the panel's list of groups into `#groups`.
  * @param {import("../lib/models.js").TabGroup[]} shown The groups to list, already sorted.
  * @param {PanelContext} ctx Actions and settings.
+ * @param {import("../lib/models.js").TabGroup[]} [archived] The archived
+ *   groups, listed folded under "Archived" at the end (not while searching).
  * @returns {void}
  */
-export function renderPanel(all, ctx) {
+export function renderPanel(all, ctx, archived = lastArchived) {
   const focus = focusKey();
-  draw(all, ctx);
+  draw(all, ctx, archived);
   restoreFocus(focus);
   wireHover();
   refreshHover();
@@ -241,7 +255,7 @@ function showHover(hit) {
     return s;
   };
   if (!hit) {
-    box.append(span("ph-hint", "Hover a tab to see its details"));
+    box.append(span("ph-hint", "Hover for details · drag a tab or group to act on it"));
     return;
   }
   if (hit.t) {
@@ -307,10 +321,11 @@ function restoreFocus(key) {
  * @param {PanelContext} ctx Actions and settings.
  * @returns {void}
  */
-function draw(all, ctx) {
+function draw(all, ctx, archived) {
   lastCtx = ctx;
   lastShown = all;
-  originals = new Map(all.map((g) => [g.id, g]));
+  lastArchived = archived;
+  originals = new Map([...all, ...archived].map((g) => [g.id, g]));
   wireLayoutToggle();
   wireSearch();
   const shown = filterGroups(all, query);
@@ -318,12 +333,14 @@ function draw(all, ctx) {
   document.querySelectorAll("[data-panel-layout]").forEach((b) => {
     b.setAttribute("aria-pressed", String(b.dataset.panelLayout === (tree ? "tree" : "icons")));
   });
+  // A search looks through the main list only, like the popup's.
+  const listedArchive = query ? [] : archived;
   if (query && !shown.length) { closeDrop({ focus: false }); renderNoMatch(); return; }
-  if (tree) { closeDrop({ focus: false }); renderTree(shown, ctx); return; }
+  if (tree) { closeDrop({ focus: false }); renderTree(shown, ctx, listedArchive); return; }
 
   const wrap = document.getElementById("groups");
   wrap.innerHTML = "";
-  drawn = new Map(shown.map((g) => [g.id, g]));
+  drawn = new Map([...shown, ...listedArchive].map((g) => [g.id, g]));
 
   const departures = shown.filter((g) => g.deadline != null).sort((a, b) => compareDepartures(a, b));
   const collections = shown.filter((g) => g.deadline == null);
@@ -334,6 +351,10 @@ function draw(all, ctx) {
   if (collections.length) {
     wrap.appendChild(sectionHead("Collections", collections.length));
     collections.forEach((g) => wrap.appendChild(iconRow(g, ctx)));
+  }
+  if (listedArchive.length) {
+    wrap.appendChild(archivedHead(listedArchive.length, ctx));
+    if (archivedOpen) listedArchive.forEach((g) => wrap.appendChild(iconRow(g, ctx)));
   }
   if (shown.length) wrap.appendChild(footer(shown));
 
@@ -354,6 +375,97 @@ function sectionHead(title, count) {
   head.firstChild.textContent = title;
   head.lastChild.textContent = String(count);
   return head;
+}
+
+/**
+ * The fold over the archived groups: "Archived" and how many, unfolding to
+ * list them in the panel's own layout, so they look, menu and drag like the
+ * rest.
+ * @param {number} count Archived groups.
+ * @param {PanelContext} ctx Actions and settings.
+ * @returns {HTMLElement}
+ */
+function archivedHead(count, ctx) {
+  const head = document.createElement("button");
+  head.type = "button";
+  head.className = "pn-sec pn-arch-head" + (archivedOpen ? " is-open" : "");
+  head.setAttribute("aria-expanded", String(archivedOpen));
+  head.innerHTML = `<svg class="pn-arch-chev" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg><span class="pn-sec-title">Archived</span><span class="pn-sec-count"></span>`;
+  head.lastChild.textContent = String(count);
+  head.addEventListener("click", () => {
+    archivedOpen = !archivedOpen;
+    try { localStorage.setItem("tabbit-panel-archived", archivedOpen ? "1" : "0"); } catch { /* cosmetic */ }
+    renderPanel(lastShown, ctx);
+  });
+  return head;
+}
+
+/**
+ * Whether the archived section was left unfolded.
+ * @returns {boolean}
+ */
+function readArchivedOpen() {
+  try { return localStorage.getItem("tabbit-panel-archived") === "1"; } catch { return false; }
+}
+
+/**
+ * A group's ⋯ button: every action the group has, in a menu.
+ * @param {import("../lib/models.js").TabGroup} g The group.
+ * @param {PanelContext} ctx Actions.
+ * @returns {HTMLButtonElement}
+ */
+function menuButton(g, ctx) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "pn-menu-btn";
+  btn.setAttribute("aria-label", `More actions for ${g.name}`);
+  btn.setAttribute("aria-haspopup", "menu");
+  btn.setAttribute("aria-expanded", "false");
+  btn.innerHTML = ACTION_ICONS.more;
+  btn.addEventListener("click", () => ctx.groupMenu(btn, own(g)));
+  return btn;
+}
+
+/**
+ * Make a tab or a group draggable onto the drop bar. A press without moving is
+ * still a click; the browser only starts a drag once the pointer moves.
+ * @param {HTMLElement} el What gets dragged.
+ * @param {() => object} item What it is, read when the drag starts.
+ * @param {string} text What a drop outside Tabbit gets (a URL or a name).
+ * @param {PanelContext} ctx Actions.
+ * @returns {void}
+ */
+function makeDraggable(el, item, text, ctx) {
+  el.draggable = true;
+  el.addEventListener("dragstart", (e) => {
+    e.stopPropagation(); // a tab inside a dragged group is its own drag
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", text);
+    // Dimmed a tick later: dimming now would put the dim in the drag image.
+    setTimeout(() => el.classList.add("is-dragging"), 0);
+    ctx.startDrag(item());
+  });
+  el.addEventListener("dragend", () => {
+    el.classList.remove("is-dragging");
+    ctx.endDrag();
+  });
+}
+
+/**
+ * Open a menu on right-click (or the menu key / Shift+F10, which put the menu
+ * at the focused element rather than a point).
+ * @param {HTMLElement} el What was right-clicked.
+ * @param {(anchor: HTMLElement|{x: number, y: number}) => void} openMenu Opens the menu.
+ * @returns {void}
+ */
+function onContextMenu(el, openMenu) {
+  el.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    // The menu key and Shift+F10 fire it with button 0 (and Chrome gives them
+    // the element's own coordinates, not 0,0); a mouse right-click is button 2.
+    const fromKeyboard = e.button !== 2;
+    openMenu(fromKeyboard ? el : { x: e.clientX, y: e.clientY });
+  });
 }
 
 /**
@@ -381,7 +493,7 @@ function footer(shown) {
  */
 function iconRow(g, ctx) {
   const row = document.createElement("div");
-  row.className = "pn-group";
+  row.className = "pn-group" + (g.archived ? " is-archived" : "");
   row.dataset.groupId = g.id;
   row.style.setProperty("--g", GROUP_COLOR_HEX[g.color] || "var(--text-tertiary)");
 
@@ -394,13 +506,15 @@ function iconRow(g, ctx) {
   name.textContent = g.name;
   name.title = `Open ${g.name}`;
   name.addEventListener("click", () => ctx.openGroup(g.id));
+  onContextMenu(name, (at) => ctx.groupMenu(at, own(g)));
+  makeDraggable(name, () => ({ kind: "group", groupId: g.id, archived: !!g.archived }), g.name, ctx);
 
   const count = document.createElement("span");
   count.className = "pn-count";
   const done = g.tabs.filter((t) => t.done).length;
   count.textContent = g.deadline != null ? `${done}/${g.tabs.length}` : String(g.tabs.length);
 
-  line.append(name, count, addButton(g, ctx, row), clockOf(g));
+  line.append(name, count, addButton(g, ctx, row), menuButton(g, ctx), clockOf(g));
 
   const icons = document.createElement("div");
   icons.className = "pn-icons";
@@ -493,6 +607,8 @@ export function tabIcon(g, t, isNext, ctx) {
   btn.dataset.tip = isNext ? `${label} · next up` : label;
   btn.appendChild(favOf(t));
   btn.addEventListener("click", () => openWithMark(ctx, g, t));
+  onContextMenu(btn, (at) => ctx.tabMenu(at, own(g), t));
+  makeDraggable(btn, () => ({ kind: "tab", groupId: g.id, tabId: t.id, done: !!t.done }), t.url, ctx);
   return btn;
 }
 
@@ -706,12 +822,13 @@ function wireLayoutToggle() {
  * Render the tree: one line per group, the tabs of open groups underneath.
  * @param {import("../lib/models.js").TabGroup[]} shown The groups to list, already sorted.
  * @param {PanelContext} ctx Actions and settings.
+ * @param {import("../lib/models.js").TabGroup[]} [archived] Archived groups, under their fold.
  * @returns {void}
  */
-function renderTree(shown, ctx) {
+function renderTree(shown, ctx, archived = []) {
   const wrap = document.getElementById("groups");
   wrap.innerHTML = "";
-  drawn = new Map(shown.map((g) => [g.id, g]));
+  drawn = new Map([...shown, ...archived].map((g) => [g.id, g]));
   // A search starts with every match open and keeps its own open set, so the
   // toggles still work without touching what's saved as open.
   if (query) searchOpen ??= new Set(shown.map((g) => g.id));
@@ -724,6 +841,10 @@ function renderTree(shown, ctx) {
   });
   if (departures.length) { wrap.appendChild(sectionHead("Departures", departures.length)); add(departures); }
   if (collections.length) { wrap.appendChild(sectionHead("Collections", collections.length)); add(collections); }
+  if (archived.length) {
+    wrap.appendChild(archivedHead(archived.length, ctx));
+    if (archivedOpen) add(archived);
+  }
   if (shown.length) {
     const foot = footer(shown);
     const collapse = document.createElement("button");
@@ -765,7 +886,7 @@ function setOpenIds(ctx, ids) {
  */
 function treeLine(g, isOpen, ctx) {
   const line = document.createElement("div");
-  line.className = "pt-group";
+  line.className = "pt-group" + (g.archived ? " is-archived" : "");
   line.dataset.groupId = g.id;
   line.style.setProperty("--g", GROUP_COLOR_HEX[g.color] || "var(--text-tertiary)");
 
@@ -782,6 +903,8 @@ function treeLine(g, isOpen, ctx) {
     if (ids.has(g.id)) ids.delete(g.id); else ids.add(g.id);
     setOpenIds(ctx, [...ids]);
   });
+  onContextMenu(toggle, (at) => ctx.groupMenu(at, own(g)));
+  makeDraggable(toggle, () => ({ kind: "group", groupId: g.id, archived: !!g.archived }), g.name, ctx);
 
   const page = document.createElement("button");
   page.type = "button";
@@ -796,7 +919,7 @@ function treeLine(g, isOpen, ctx) {
   if (g.deadline != null) paintDeparture(clock, g, "short");
   else paintVisit(clock, g.lastOpenedAt ?? null, "short");
 
-  line.append(toggle, addButton(g, ctx, line), page, clock);
+  line.append(toggle, addButton(g, ctx, line), page, menuButton(g, ctx), clock);
   return line;
 }
 
@@ -885,6 +1008,8 @@ function treeTab(g, t, isNext, ctx) {
   fav.className = "pt-fav";
   fav.appendChild(favOf(t));
   row.append(fav, title, side, opened, acts);
+  onContextMenu(row, (at) => ctx.tabMenu(at, own(g), t));
+  makeDraggable(row, () => ({ kind: "tab", groupId: g.id, tabId: t.id, done: !!t.done }), t.url, ctx);
   return row;
 }
 

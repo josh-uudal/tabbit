@@ -14,7 +14,7 @@
 
 import { GROUP_COLORS, GROUP_COLOR_HEX, ACCENT, MODES, REPEATS, DEFAULT_SETTINGS, MODAL_TAB_STYLES, BOARD_ROW_STYLES, BOARD_NARROW_PX } from "../config/constants.js";
 import {
-  getGroup, getGroups, upsertGroup, updateGroup, deleteGroup, getSettings, updateSettings, nextUndoneTab,
+  getGroup, getGroups, upsertGroup, updateGroup, getSettings, updateSettings, nextUndoneTab,
 } from "../lib/storage.js";
 import { createSavedTab, createTabGroup } from "../lib/models.js";
 import {
@@ -22,6 +22,11 @@ import {
   pinPreviews, unpinPreviews, formatBytes,
 } from "../lib/previews.js";
 import { openTrackedTabs } from "../lib/tracking.js";
+import {
+  groupMenuItems, ACTION_ICONS, setGroupArchived, revertArchive,
+  deleteGroupWithSnapshot, restoreDeletedGroup, releaseDeletedGroup,
+} from "../lib/group-actions.js";
+import { renderMenuItems, menuKeydown } from "../lib/group-menu.js";
 import { computeReminderTimes } from "../lib/reminders.js";
 import { formatDate, relativeTime, hostOf, escapeHtml, safeHref } from "../lib/format.js";
 import { paintDeparture, paintVisit, refreshDepartures, compareDepartures, departureTime } from "../lib/departures.js";
@@ -147,9 +152,6 @@ function wireStaticControls() {
   document.getElementById("m-open-all").addEventListener("click", openAll);
   document.getElementById("m-continue").addEventListener("click", continueReading);
   document.getElementById("m-random").addEventListener("click", openRandom);
-  document.getElementById("m-delete").addEventListener("click", onDeleteClick);
-  document.getElementById("m-pin-toggle").addEventListener("click", togglePin);
-  document.getElementById("m-mark-all").addEventListener("click", markAllDone);
   document.getElementById("m-sort").addEventListener("change", (e) => {
     sortMode = e.target.value;
     render();
@@ -173,6 +175,9 @@ function wireStaticControls() {
   document.getElementById("m-follow-chip").addEventListener("click", (e) =>
     setFollow(e.currentTarget.getAttribute("aria-pressed") !== "true"));
   document.getElementById("m-follow").addEventListener("change", (e) => setFollow(e.target.checked));
+  // Closing the page accepts whatever a toast's Undo was holding back (a
+  // deleted group's previews are let go then), as the popup does.
+  window.addEventListener("pagehide", flushToastExpire);
   document.getElementById("m-drawer-close").addEventListener("click", closeDrawer);
   document.getElementById("m-drawer-pin").addEventListener("click", () => setDrawerPinned());
   // Re-evaluate on resize: the pin fits or it doesn't, and that can change.
@@ -1662,6 +1667,7 @@ function sidebarItem(g, { archived = false, due = false, visit = false } = {}) {
     (archived ? " is-archived" : "") +
     (onBoard ? " is-on-board" : "");
   btn.setAttribute("aria-current", String(current));
+  btn.dataset.groupId = g.id;
   btn.title = `${g.name} — ${done}/${g.tabs.length} done` +
     (onBoard ? "\nOn the board — drag its column back here to take it off" : "");
 
@@ -2107,9 +2113,15 @@ function wirePopovers() {
       closeAnyPopover();
       pop.hidden = !opening;
       btn.setAttribute("aria-expanded", String(opening));
+      if (opening && popId === "m-menu") pop.querySelector(".menu-item")?.focus({ preventScroll: true });
     });
     document.getElementById(popId).addEventListener("click", (e) => e.stopPropagation());
   }
+  const menu = document.getElementById("m-menu");
+  menu.addEventListener("keydown", (e) => menuKeydown(e, menu, () => {
+    closeAnyPopover();
+    document.getElementById("m-more").focus();
+  }));
   document.addEventListener("click", () => closeAnyPopover());
 }
 
@@ -2127,7 +2139,6 @@ function closeAnyPopover() {
       closed = true;
     }
   }
-  if (closed) disarmDelete();
   return closed;
 }
 
@@ -3842,12 +3853,14 @@ async function renderStatsCard(group) {
 }
 
 /**
- * Render the controls card: pin toggle label + sort dropdown current value.
+ * Render the controls: the ⋯ menu, the archived flap, and the sort dropdown's
+ * current value.
  * @param {import("../lib/models.js").TabGroup} group The group.
  * @returns {void}
  */
 function renderControlsCard(group) {
-  document.getElementById("m-pin-label").textContent = group.pinned ? "Unpin group" : "Pin group";
+  renderPageMenu(group);
+  document.getElementById("m-archived-flap").hidden = !group.archived;
   // Sort dropdown is user-controlled state; only sync if it drifted.
   const select = document.getElementById("m-sort");
   if (select.value !== sortMode) select.value = sortMode;
@@ -4051,27 +4064,114 @@ async function removeTabFromGroup(group, tab) {
 }
 
 /**
- * Delete the open group: clear its reminders, unpin its previews, then close.
+ * Fill the ⋯ menu from the shared action list, plus the one action only this
+ * page has (Mark all done) just before Delete.
+ * @param {import("../lib/models.js").TabGroup} group The open group.
+ * @returns {void}
+ */
+function renderPageMenu(group) {
+  const items = groupMenuItems(group, "page");
+  const divider = items.findIndex((i) => i.divider);
+  items.splice(divider, 0, { id: "mark-all", label: "Mark all done", icon: ACTION_ICONS.done });
+  renderMenuItems(document.getElementById("m-menu"), items, onMenuPick);
+}
+
+/**
+ * Run the ⋯ menu entry that was picked, closing the menu first.
+ * @param {string} id The entry's action id.
+ * @returns {Promise<void>}
+ */
+async function onMenuPick(id) {
+  closeAnyPopover();
+  const group = await loadGroup();
+  if (!group) return;
+  if (id === "pin" || id === "unpin") { if (group.pinned !== (id === "pin")) await togglePin(); }
+  else if (id === "follow" || id === "unfollow") await setFollow(id === "follow");
+  else if (id === "archive") { if (!group.archived) await archiveGroup(group); }
+  else if (id === "restore") { if (group.archived) await restoreGroup(group); }
+  else if (id === "mark-all") await markAllDone();
+  else if (id === "delete") await removeGroup();
+}
+
+/**
+ * Move off a group that just left the main lists (deleted or archived) to the
+ * next one, so the page isn't left showing something gone. With nowhere to go,
+ * the page closes.
+ * @returns {Promise<boolean>} False if the page is closing.
+ */
+async function moveToNextGroup() {
+  const remaining = await getGroups();
+  const next = remaining.find((g) => !g.archived && g.id !== GROUP_ID) ??
+    remaining.find((g) => g.id !== GROUP_ID);
+  if (!next) {
+    window.close();
+    return false;
+  }
+  GROUP_ID = null;          // so switchGroup doesn't treat it as a no-op
+  await switchGroup(next.id);
+  return true;
+}
+
+/**
+ * Go back to a group an Undo just brought back.
+ * @param {string} id The group's id.
+ * @returns {Promise<void>}
+ */
+async function returnToGroup(id) {
+  settings = await getSettings();
+  if (isBoard()) await setDetailView("list");
+  GROUP_ID = null;
+  await switchGroup(id);
+}
+
+/**
+ * Archive the open group and move on to the next one, with an Undo that
+ * brings it back and returns to it.
+ * @param {import("../lib/models.js").TabGroup} group The open group.
+ * @returns {Promise<void>}
+ */
+async function archiveGroup(group) {
+  const before = await setGroupArchived(group.id, true);
+  if (!before) return;
+  // An archived group still exists: with nowhere else to go, stay on it.
+  const others = (await getGroups()).some((g) => g.id !== group.id);
+  if (others) await moveToNextGroup();
+  else await render();
+  showToast(`Archived "${group.name}"`, {
+    actionLabel: "Undo",
+    onAction: async () => { await revertArchive(before); await returnToGroup(group.id); },
+  });
+}
+
+/**
+ * Restore the open (archived) group and stay on it.
+ * @param {import("../lib/models.js").TabGroup} group The open group.
+ * @returns {Promise<void>}
+ */
+async function restoreGroup(group) {
+  await setGroupArchived(group.id, false);
+  await render();
+  showToast(`Restored "${group.name}"`);
+}
+
+/**
+ * Delete the open group at once and move on to the next one. Undo puts it
+ * back where it was (board place included) and returns to it; its previews
+ * are let go only once the Undo has expired.
  * @returns {Promise<void>}
  */
 async function removeGroup() {
   const group = await loadGroup();
   if (!group) return;
-  await chrome.runtime.sendMessage({ type: "CLEAR_REMINDERS", groupId: group.id });
-  await unpinPreviews(group.tabs.map((t) => t.previewKey).filter(Boolean));
-  await deleteGroup(group.id);
-
-  // With a sidebar there is somewhere to land: fall through to the next group
-  // rather than closing the page out from under the user.
-  const remaining = await getGroups();
-  const next = remaining.find((g) => !g.archived) ?? remaining[0];
-  if (!next) {
-    window.close();
-    return;
-  }
-  GROUP_ID = null;          // so switchGroup doesn't treat it as a no-op
-  await switchGroup(next.id);
-  showToast(`Deleted "${group.name}"`);
+  const snap = await deleteGroupWithSnapshot(group.id);
+  if (!snap) return;
+  settings = await getSettings();
+  if (!(await moveToNextGroup())) { await releaseDeletedGroup(snap); return; }
+  showToast(`Deleted "${group.name}"`, {
+    actionLabel: "Undo",
+    onAction: async () => { await restoreDeletedGroup(snap); await returnToGroup(group.id); },
+    onExpire: () => releaseDeletedGroup(snap),
+  });
 }
 
 // ============================================================
@@ -4256,44 +4356,6 @@ function dismissToast() {
   el.hidden = true;
   flushToastExpire();
   return true;
-}
-
-// ---- Two-step delete confirm ------------------------------------------------
-
-/** Whether the delete button is armed (awaiting a confirming second click). */
-let deleteArmed = false;
-/** Timeout that disarms the delete button. */
-let deleteArmTimer = null;
-
-/**
- * First click arms the delete button (turns it red); a second click within a
- * few seconds actually deletes. Prevents one-click loss of a whole group.
- * @returns {void}
- */
-function onDeleteClick() {
-  const btn = document.getElementById("m-delete");
-  if (!deleteArmed) {
-    deleteArmed = true;
-    // Only the label changes — the button also holds an icon.
-    btn.querySelector("span").textContent = "Confirm delete";
-    btn.classList.add("is-armed");
-    deleteArmTimer = setTimeout(disarmDelete, 3000);
-    return;
-  }
-  clearTimeout(deleteArmTimer);
-  removeGroup();
-}
-
-/**
- * Reset the delete button to its idle state.
- * @returns {void}
- */
-function disarmDelete() {
-  deleteArmed = false;
-  const btn = document.getElementById("m-delete");
-  if (!btn) return;
-  btn.querySelector("span").textContent = "Delete group";
-  btn.classList.remove("is-armed");
 }
 
 document.addEventListener("DOMContentLoaded", init);

@@ -106,9 +106,11 @@ both token files and they must be kept in sync.
   fine; keep stroke widths light.
 - **Tight corners, hairline borders.** Reach for the `--radius-*` and
   `--border` tokens rather than inventing values.
-- **Guard destructive actions.** Anything that loses data needs a safety net: a
-  two-step confirm (delete group) or an undo toast (remove tab, merge
-  duplicates). Never delete on a single unconfirmed click.
+- **Guard destructive actions.** Anything that loses data needs a safety net:
+  an undo toast (delete or archive a group, remove a tab, mark done, merge
+  duplicates). Use the shared helpers in `lib/group-actions.js` so the undo
+  restores everything (board place, reminders, previews). Never lose data on a
+  single click that can't be undone.
 - **Render expensive panels lazily.** Don't walk IndexedDB or recompute heavy
   views that aren't visible (e.g. the Info tab's stats render only when shown).
 - **Sanitize untrusted values.** Saved URLs go through `safeHref` before becoming

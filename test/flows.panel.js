@@ -8,6 +8,18 @@ const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * Wait until a check passes, or give up after a while. For changes that come
+ * from a ResizeObserver: it reports at the browser's next frame, which can be
+ * much later than a fixed wait when the page is in the background.
+ * @param {() => boolean} check The condition.
+ * @param {number} [ms] How long to keep trying.
+ * @returns {Promise<void>}
+ */
+const until = async (check, ms = 3000) => {
+  for (const end = Date.now() + ms; !check() && Date.now() < end;) await wait(25);
+};
+
+/**
  * A saved tab for seeding.
  * @param {string} id Tab id.
  * @param {string} url Its address.
@@ -88,7 +100,7 @@ export async function run(chrome) {
   const hoverText = () => [...hoverBox.children].filter((el) => !el.matches(".ph-fav")).map((el) => el.textContent).filter(Boolean);
   const over = (el) => el.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
   T("the hover line shows in the panel", getComputedStyle(hoverBox).display, "flex");
-  T("it starts with a hint", hoverText(), ["Hover a tab to see its details"]);
+  T("it starts with a hint", hoverText(), ["Hover for details · drag a tab or group to act on it"]);
   const lineHeight = hoverBox.offsetHeight;
   const listTop = $("groups").getBoundingClientRect().top;
   over(rowOf("g-alpha").querySelector('[data-tab-id="t1"]'));
@@ -111,7 +123,7 @@ export async function run(chrome) {
   T("the hover line never changes height", hoverBox.offsetHeight, lineHeight);
   T("and the list below doesn't move", $("groups").getBoundingClientRect().top, listTop);
   $("groups").dispatchEvent(new PointerEvent("pointerleave"));
-  T("leaving the list goes back to the hint", hoverText(), ["Hover a tab to see its details"]);
+  T("leaving the list goes back to the hint", hoverText(), ["Hover for details · drag a tab or group to act on it"]);
 
   /** Distinct icon rows in a group, counting the +N button. */
   const rowsOfIcons = (row) => new Set([...row.querySelectorAll(".pn-icons > .pn-icon, .pn-icons > .pn-more")].map((el) => el.offsetTop)).size;
@@ -125,11 +137,11 @@ export async function run(chrome) {
     `+${40 - rowOf("g-big").querySelectorAll(".pn-icons > .pn-icon").length}`);
   const wideRow = perRow(rowOf("g-big"));
   $("surface").style.width = "220px";
-  await wait(150);
+  await until(() => perRow(rowOf("g-big")) < wideRow && rowsOfIcons(rowOf("g-big")) === 2);
   T("a narrower panel fits fewer per row", perRow(rowOf("g-big")) < wideRow, true);
   T("and still stops at two rows", rowsOfIcons(rowOf("g-big")), 2);
   $("surface").style.width = "340px";
-  await wait(150);
+  await until(() => perRow(rowOf("g-big")) === wideRow);
 
   const tabsBefore = chrome._tabs.length;
   rowOf("g-alpha").querySelector('[data-tab-id="t1"]').click();
@@ -384,6 +396,178 @@ export async function run(chrome) {
   await chrome.tabs.remove(chrome._tabs.filter((t) => t.id >= 1000).map((t) => t.id));
   document.querySelector('[data-panel-layout="icons"]').click();
   await wait(250);
+
+  // --- menus: every group action, and a tab menu on right-click ------------------
+  const menuEl = () => document.querySelector(".gm-menu");
+  const menuLabels = () => [...(menuEl()?.querySelectorAll(".menu-item") ?? [])].map((b) => b.textContent.trim());
+  const closeMenu = async () => { document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); await wait(50); };
+  const rightClick = (el) => el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 60 }));
+  const ALL = ["Add this tab", "Pin", "Follow navigation", "Archive", "Open group page", "Delete group"];
+  const menuBtn = rowOf("g-alpha").querySelector(".pn-menu-btn");
+  const alphaName = groups().find((g) => g.id === "g-alpha").name;
+  T("every group has a ⋯ button", [!!menuBtn, menuBtn?.getAttribute("aria-label")], [true, `More actions for ${alphaName}`]);
+  menuBtn.click(); await wait(50);
+  T("it opens the full action menu", menuLabels(), ALL);
+  T("inside the panel", menuEl().getBoundingClientRect().right <= innerWidth, true);
+  await closeMenu();
+  rightClick(rowOf("g-alpha").querySelector(".pn-name")); await wait(50);
+  T("right-clicking a group's name opens the same menu", menuLabels(), ALL);
+  await closeMenu();
+  const t1Done = () => groups().find((g) => g.id === "g-alpha").tabs.find((t) => t.id === "t1").done;
+  const wasDone = t1Done();
+  rightClick(rowOf("g-alpha").querySelector('[data-tab-id="t1"]')); await wait(50);
+  T("right-clicking a tab icon opens the tab menu", menuLabels(), ["Open", wasDone ? "Mark not done" : "Mark done", "Remove from group"]);
+  menuEl().querySelector('[data-action="done"]').click(); await wait(400);
+  T("Mark done flips it", t1Done(), !wasDone);
+  T("with an Undo", $("p-toast").querySelector(".toast-msg")?.textContent, wasDone ? "Marked not done" : "Marked done");
+  $("p-toast").querySelector(".toast-action").click(); await wait(400);
+  T("Undo flips it back", t1Done(), wasDone);
+  T("the popup's own archived section stays hidden in the panel", $("archived-section").hidden, true);
+
+  rowOf("g-alpha").querySelector(".pn-menu-btn").click(); await wait(50);
+  menuEl().querySelector('[data-action="archive"]').click(); await wait(400);
+  T("Archive in the menu archives it", groups().find((g) => g.id === "g-alpha").archived, true);
+  const archHead = () => document.querySelector(".pn-arch-head");
+  T("it moves under Archived", [archHead()?.querySelector(".pn-sec-title").textContent, archHead()?.querySelector(".pn-sec-count").textContent], ["Archived", "1"]);
+  T("which starts folded", [archHead().getAttribute("aria-expanded"), rowOf("g-alpha")], ["false", null]);
+  archHead().click(); await wait(100);
+  T("unfolded, it's drawn as a panel row", rowOf("g-alpha")?.classList.contains("is-archived"), true);
+  rowOf("g-alpha").querySelector(".pn-menu-btn").click(); await wait(50);
+  T("and its menu offers Restore, not Pin", menuLabels(), ["Add this tab", "Follow navigation", "Restore", "Open group page", "Delete group"]);
+  menuEl().querySelector('[data-action="restore"]').click(); await wait(400);
+  T("Restore brings it back", [groups().find((g) => g.id === "g-alpha").archived, rowOf("g-alpha")?.classList.contains("is-archived")], [false, false]);
+
+  // A menu left open while the panel redraws does what it said, not the opposite.
+  const pinnedNow = () => groups().find((g) => g.id === "g-alpha").pinned;
+  await setGroups(groups().map((g) => (g.id === "g-alpha" ? { ...g, pinned: false } : g)));
+  rowOf("g-alpha").querySelector(".pn-menu-btn").focus();
+  rowOf("g-alpha").querySelector(".pn-menu-btn").click(); await wait(50);
+  T("the menu offers Pin", menuLabels().includes("Pin"), true);
+  await setGroups(groups().map((g) => (g.id === "g-alpha" ? { ...g, pinned: true } : g)));
+  T("it stays open through a redraw", !!menuEl(), true);
+  menuEl().querySelector('[data-action="pin"]').click(); await wait(400);
+  T("picking Pin after it was pinned elsewhere leaves it pinned", pinnedNow(), true);
+  await setGroups(groups().map((g) => (g.id === "g-alpha" ? { ...g, pinned: false } : g)));
+
+  rowOf("g-alpha").querySelector(".pn-menu-btn").focus();
+  rowOf("g-alpha").querySelector(".pn-menu-btn").click(); await wait(50);
+  await chrome.storage.local.set({ groups: groups().map((g) => (g.id === "g-alpha" ? { ...g, tags: [...g.tags, "redraw"] } : g)) });
+  await wait(350);
+  menuEl().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  T("Esc after a redraw puts focus back on the group's new ⋯ button",
+    document.activeElement === rowOf("g-alpha").querySelector(".pn-menu-btn"), true);
+  await setGroups(groups().map((g) => (g.id === "g-alpha" ? { ...g, tags: g.tags.filter((t) => t !== "redraw") } : g)));
+
+  // The menu key / Shift+F10 opens a menu on the focused element itself.
+  const t1Icon = rowOf("g-alpha").querySelector('[data-tab-id="t1"]');
+  t1Icon.focus();
+  t1Icon.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 0, clientX: 30, clientY: 40 }));
+  await wait(50);
+  T("a keyboard-opened menu hangs from the element", t1Icon.getAttribute("aria-expanded"), "true");
+  menuEl().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  T("and Esc gives focus back to it", document.activeElement === rowOf("g-alpha").querySelector('[data-tab-id="t1"]'), true);
+
+  document.querySelector('[data-panel-layout="tree"]').click(); await wait(250);
+  const treeMenu = document.querySelector('.pt-group[data-group-id="g-alpha"] .pn-menu-btn');
+  T("tree lines have the ⋯ button too", !!treeMenu, true);
+  treeMenu.click(); await wait(50);
+  T("with the same menu", menuLabels(), ALL);
+  await closeMenu();
+  document.querySelector('[data-panel-layout="icons"]').click(); await wait(250);
+
+  // Add this tab from a menu works on the group as stored, not as last drawn:
+  // the panel doesn't redraw for a followed tab's scroll position.
+  const t1Scroll = () => groups().find((g) => g.id === "g-alpha").tabs.find((t) => t.id === "t1").scrollY;
+  const tabIdsBeforeAdd = groups().find((g) => g.id === "g-alpha").tabs.map((t) => t.id);
+  await chrome.storage.local.set({ groups: groups().map((g) => g.id === "g-alpha"
+    ? { ...g, tabs: g.tabs.map((t) => (t.id === "t1" ? { ...t, scrollY: 777 } : t)) } : g) });
+  await wait(350);
+  rowOf("g-alpha").querySelector(".pn-menu-btn").click(); await wait(50);
+  menuEl().querySelector('[data-action="add"]').click(); await wait(500);
+  T("Add this tab from the menu keeps changes made since the last redraw", t1Scroll(), 777);
+  await setGroups(groups().map((g) => g.id === "g-alpha"
+    ? { ...g, tabs: g.tabs.filter((t) => tabIdsBeforeAdd.includes(t.id)) } : g));
+
+  // --- drag a tab or a group onto the drop bar --------------------------------------
+  const dropBar = $("p-drop");
+  const zoneEl = (z) => dropBar.querySelector(`[data-zone="${z}"]`);
+  const zoneState = () => ["done", "archive", "delete"].map((z) => `${zoneEl(z).textContent.trim()}${zoneEl(z).getAttribute("aria-disabled") === "true" ? " (off)" : ""}`);
+  const start = (el, dt) => el.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+  const end = (el, dt) => el.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+  const dropOnZone = async (el, z) => {
+    const dt = new DataTransfer();
+    start(el, dt);
+    zoneEl(z).dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    zoneEl(z).dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    end(el, dt);
+    await wait(400);
+  };
+  const toastMsg = () => $("p-toast").querySelector(".toast-msg")?.textContent;
+  const undoToast = async () => { $("p-toast").querySelector(".toast-action").click(); await wait(400); };
+  const opened = () => chrome._tabs.filter((t) => t.id >= 1000).length;
+  const alpha = () => groups().find((g) => g.id === "g-alpha");
+  await chrome.tabs.remove(chrome._tabs.filter((t) => t.id >= 1000).map((t) => t.id));
+  const alphaIcon = () => rowOf("g-alpha").querySelector('[data-tab-id="t1"]');
+  const groupName = () => rowOf("g-alpha").querySelector(".pn-name");
+  T("tab icons and group names can be dragged", [alphaIcon().draggable, groupName().draggable], [true, true]);
+  T("the bar is hidden at rest", dropBar.hidden, true);
+  const alphaTabsBefore = alpha().tabs.map((t) => `${t.id}:${t.done}`);
+  const dtTab = new DataTransfer();
+  start(alphaIcon(), dtTab);
+  T("dragging a tab shows the bar, Archive greyed", [dropBar.hidden, zoneState()],
+    [false, [alpha().tabs[0].done ? "Not done" : "Done", "Archive (off)", "Delete"]]);
+  T("the bar doesn't animate in the panel", getComputedStyle(dropBar).animationName, "none");
+  T("starting a drag opens nothing", opened(), 0);
+  end(alphaIcon(), dtTab);
+  T("letting go elsewhere hides it", dropBar.hidden, true);
+  await wait(300);
+  T("and changes nothing", alpha().tabs.map((t) => `${t.id}:${t.done}`), alphaTabsBefore);
+  alphaIcon().click(); await wait(300);
+  T("a plain click still opens the tab", opened(), 1);
+  await chrome.tabs.remove(chrome._tabs.filter((t) => t.id >= 1000).map((t) => t.id));
+
+  const wasDoneT1 = alpha().tabs.find((t) => t.id === "t1").done;
+  await dropOnZone(alphaIcon(), "done");
+  T("dropping a tab on Done flips it", alpha().tabs.find((t) => t.id === "t1").done, !wasDoneT1);
+  await undoToast();
+  await dropOnZone(alphaIcon(), "delete");
+  T("dropping a tab on Delete removes it", alpha().tabs.some((t) => t.id === "t1"), false);
+  T("with an Undo", toastMsg(), "Tab removed");
+  await undoToast();
+  T("Undo brings it back", alpha().tabs.some((t) => t.id === "t1"), true);
+
+  const dtGroup = new DataTransfer();
+  start(groupName(), dtGroup);
+  T("dragging a group greys Done instead", zoneState(), ["Done (off)", "Archive", "Delete"]);
+  end(groupName(), dtGroup);
+  await dropOnZone(groupName(), "archive");
+  T("dropping a group on Archive archives it", alpha().archived, true);
+  T("with an Undo", toastMsg(), `Archived "${alpha().name}"`);
+  if (archHead().getAttribute("aria-expanded") !== "true") { archHead().click(); await wait(100); }
+  const dtArch = new DataTransfer();
+  start(groupName(), dtArch);
+  T("an archived group's Archive area says Restore", zoneState(), ["Done (off)", "Restore", "Delete"]);
+  end(groupName(), dtArch);
+  await dropOnZone(groupName(), "archive");
+  T("dropping it there restores it", alpha().archived, false);
+  const orderBefore = groups().map((g) => g.id);
+  await dropOnZone(groupName(), "delete");
+  T("dropping a group on Delete deletes it", groups().some((g) => g.id === "g-alpha"), false);
+  T("with an Undo", toastMsg()?.startsWith("Deleted"), true);
+  await undoToast();
+  T("Undo puts it back in place", groups().map((g) => g.id), orderBefore);
+
+  document.querySelector('[data-panel-layout="tree"]').click(); await wait(250);
+  const treeToggle = document.querySelector('.pt-group[data-group-id="g-alpha"] .pt-toggle');
+  if (treeToggle.getAttribute("aria-expanded") !== "true") { treeToggle.click(); await wait(250); }
+  const treeTabEl = document.querySelector('.pt-tab[data-tab-id="t1"]');
+  T("tree tabs and group lines can be dragged too",
+    [treeTabEl?.draggable, document.querySelector('.pt-group[data-group-id="g-alpha"] .pt-toggle').draggable], [true, true]);
+  const dtTree = new DataTransfer();
+  start(treeTabEl, dtTree);
+  T("a tree tab drags as a tab", zoneEl("archive").getAttribute("aria-disabled"), "true");
+  end(treeTabEl, dtTree);
+  document.querySelector('[data-panel-layout="icons"]').click(); await wait(250);
 
   // Handing the toolbar button back to the popup closes the open panel, which
   // the button can no longer toggle.

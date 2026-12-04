@@ -578,6 +578,116 @@ export async function run(chrome) {
   $("m-board-toggle").click(); await wait(400);
   T("with no deadlines anywhere, only Collections is headed", railHeads(), ["Collections"]);
   await chrome.storage.local.set({ groups: all });
+  await wait(300);
+
+  // --- the ⋯ menu: the same actions as every other surface ---------------------
+  const savedGroups = async () => (await chrome.storage.local.get("groups")).groups;
+  const menuLabels = () => [...$("m-menu").querySelectorAll(".menu-item")].map((b) => b.textContent.trim());
+  const openMenu = async () => { $("m-more").click(); await wait(100); };
+  const pick = async (action) => {
+    await openMenu();
+    $("m-menu").querySelector(`.menu-item[data-action="${action}"]`).click();
+    await wait(500);
+  };
+  const toastText = () => $("m-toast").querySelector(".toast-msg")?.textContent;
+  const toastUndo = async () => { $("m-toast").querySelector(".toast-action").click(); await wait(600); };
+  T("we're on Reading list", $("m-title").textContent, "Reading list");
+  await openMenu();
+  T("the menu lists every group action", menuLabels(),
+    ["Pin", "Follow navigation", "Archive", "Mark all done", "Delete group"]);
+  document.body.click(); await wait(100);
+
+  await pick("follow");
+  T("Follow in the menu turns following on",
+    [(await savedGroups()).find((g) => g.id === "g-alpha").followNavigation, $("m-follow-chip-label").textContent],
+    [true, "Following navigation"]);
+  await openMenu();
+  T("and the menu then offers to stop", menuLabels().includes("Stop following"), true);
+  document.body.click(); await wait(100);
+  await pick("unfollow");
+  T("Stop following turns it off", (await savedGroups()).find((g) => g.id === "g-alpha").followNavigation, false);
+
+  // The menu works from the keyboard: focus goes in, arrows move, Esc comes back.
+  $("m-more").focus();
+  $("m-more").click(); await wait(100);
+  const focusedAction = () => document.activeElement?.dataset.action;
+  T("opening the menu moves focus to its first entry", focusedAction(), "pin");
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  T("ArrowDown moves to the next entry", focusedAction(), "follow");
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+  T("End jumps to the last", focusedAction(), "delete");
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  T("and it wraps around", focusedAction(), "pin");
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  T("Esc closes it and returns focus to ⋯", [$("m-menu").hidden, document.activeElement?.id], [true, "m-more"]);
+
+  await pick("archive");
+  T("Archive archives the group", (await savedGroups()).find((g) => g.id === "g-alpha").archived, true);
+  T("and moves on to another group", $("m-title").textContent, "Shipping");
+  T("with an Undo", [toastText(), !!$("m-toast").querySelector(".toast-action")], ['Archived "Reading list"', true]);
+  await toastUndo();
+  T("Undo brings it back", (await savedGroups()).find((g) => g.id === "g-alpha").archived, false);
+  T("and returns to it", $("m-title").textContent, "Reading list");
+
+  await pick("archive");
+  $("m-toast").querySelector(".toast-close")?.click();
+  const archivedItem = () => document.querySelector('#m-side-list .side-item.is-archived[data-group-id="g-alpha"]');
+  if (!archivedItem()) { document.querySelector(".side-archived-head")?.click(); await wait(300); }
+  archivedItem()?.click(); await wait(500);
+  T("an archived group's page says so", [$("m-title").textContent, shown($("m-archived-flap"))], ["Reading list", true]);
+  await openMenu();
+  T("and its menu offers Restore, not Pin", menuLabels(), ["Follow navigation", "Restore", "Mark all done", "Delete group"]);
+  document.body.click(); await wait(100);
+  await pick("restore");
+  T("Restore restores it and stays on it",
+    [(await savedGroups()).find((g) => g.id === "g-alpha").archived, $("m-title").textContent, shown($("m-archived-flap"))],
+    [false, "Reading list", false]);
+
+  const beforeDelete = await savedGroups();
+  const prevSettings = (await chrome.storage.local.get("settings")).settings;
+  await chrome.storage.local.set({ settings: { ...prevSettings, boardGroupIds: ["g-alpha"], boardCollapsedIds: [] } });
+  await wait(300);
+  await pick("delete");
+  T("Delete deletes on one click", (await savedGroups()).some((g) => g.id === "g-alpha"), false);
+  T("with an Undo", [toastText(), !!$("m-toast").querySelector(".toast-action")], ['Deleted "Reading list"', true]);
+  await toastUndo();
+  T("Undo puts it back in its place", (await savedGroups()).map((g) => g.id), beforeDelete.map((g) => g.id));
+  T("and on the board", (await chrome.storage.local.get("settings")).settings.boardGroupIds, ["g-alpha"]);
+  T("and in the rail", !!document.querySelector('#m-side-list .side-item[data-group-id="g-alpha"]'), true);
+  T("and opens it again", $("m-title").textContent, "Reading list");
+  await chrome.storage.local.set({ settings: prevSettings });
+
+  // Closing the page while a delete's Undo is still up lets its previews go.
+  const { putPreview } = await import("../lib/previews.js");
+  await putPreview("flow-delete-key", new Blob(["x"], { type: "image/webp" }), { pinned: true });
+  const keep = await savedGroups();
+  await chrome.storage.local.set({ groups: keep.map((g) => g.id === "g-alpha"
+    ? { ...g, tabs: g.tabs.map((t, i) => (i === 0 ? { ...t, previewKey: "flow-delete-key" } : t)) } : g) });
+  await pick("pin"); await pick("unpin"); // re-render from storage
+  await pick("delete");
+  window.dispatchEvent(new Event("pagehide"));
+  await wait(300);
+  const pinnedNow = await new Promise((resolve) => {
+    const req = indexedDB.open("tabbit-previews");
+    req.onsuccess = () => {
+      const get = req.result.transaction("previews").objectStore("previews").get("flow-delete-key");
+      get.onsuccess = () => { resolve(get.result?.pinned); req.result.close(); };
+    };
+  });
+  T("closing the page after a delete unpins its previews", pinnedNow, false);
+  if (!$("m-toast").hidden && $("m-toast").querySelector(".toast-action")) await toastUndo();
+  await chrome.storage.local.set({ groups: keep });
+
+  // Archiving the only group keeps the page on it: it still exists, archived.
+  const allGroups = await savedGroups();
+  await chrome.storage.local.set({ groups: allGroups.filter((g) => g.id === "g-alpha") });
+  await pick("pin"); await pick("unpin"); // re-render from storage
+  await pick("archive");
+  T("archiving the only group stays on its page",
+    [$("m-title").textContent, shown($("m-archived-flap")), toastText()], ["Reading list", true, 'Archived "Reading list"']);
+  await toastUndo();
+  T("and Undo works from there", (await savedGroups())[0].archived, false);
+  await chrome.storage.local.set({ groups: allGroups });
 
   return { pass, fail, lines };
 }

@@ -295,7 +295,17 @@ body { min-height: 100vh; }
 .menu-divider { height: 0.5px; background: var(--border); margin: 4px 6px; }
 .menu-danger { color: var(--danger); }
 .menu-danger:hover { background: var(--danger); color: var(--on-accent); }
-.menu-danger.is-armed { background: var(--danger); color: var(--on-accent); }
+.menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* Beside the name of an archived group: it's out of the main lists, and its
+   ⋯ menu says Restore. Sentence case in markup, uppercased here. */
+.archived-flap {
+  flex: none; font-family: var(--font-mono); font-size: var(--text-2xs);
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-secondary);
+  border: 0.5px solid var(--border-strong); border-radius: var(--radius-sm);
+  padding: 3px 7px;
+}
+.archived-flap[hidden] { display: none; }
 
 /* --- Settings panel: hidden until the summary line is clicked --- */
 .settings {
