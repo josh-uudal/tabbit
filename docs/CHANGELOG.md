@@ -12,9 +12,12 @@ uses [Semantic Versioning](https://semver.org/).
   under *Settings → Toolbar button*, or right-click the Tabbit icon and pick
   *Open side panel* (or press Alt+Shift+K; in a browser without a side
   panel the shortcut opens the popup). Works in Chrome 116+ and Brave. It shows every group at once,
-  either as rows of tab icons (hover one for its title; **+N** drops down the
-  rest when a group has too many) or as a compact tree you open group by
-  group, and it updates by itself when a group changes elsewhere. Search in
+  either as rows of tab icons (**+N** drops down the rest when a group has
+  too many) or as a compact tree you open group by group, and it updates by
+  itself when a group changes elsewhere. A line under the header shows what
+  you're hovering: a tab's icon, title, site and whether it's next or done,
+  or a group's name and count. Long titles are cut short, and the line never
+  grows, so the list below stays put. Search in
   its header finds any saved tab. Nothing in it animates: changes show at
   once, and a tab you click glows in its group's colour (or, in the tree,
   says *Opened*) for a moment, then fades. Switching the toolbar button back to the popup
