@@ -65,9 +65,13 @@ keep my tabs organized based on their category.
   **Ctrl/Cmd+K** searches across all of them, and selecting a tab opens a drawer
   with its preview, note, and actions.
 - **Side panel** *(Chrome, Brave)*. Keep Tabbit open beside the page: every
-  group as rows of tab icons or as a compact tree, with search. Turn it on under
+  group as rows of tab icons or as a compact tree, with search. Drag a tab or a
+  group onto *Done*, *Archive* or *Delete*. Turn it on under
   *Settings → Toolbar button*, or right-click the Tabbit icon → *Open side
   panel*.
+- **The same actions everywhere.** Every group has a **⋯** menu (popup, side
+  panel and group page) with pin, follow, archive, delete and the rest, and
+  archiving or deleting can be undone.
 - **Follow navigation** *(opt-in, per group)*. Keep browsing a tab you reopened
   and the saved link moves with you, down to the point on the page where you
   stopped. Same site only, with a one-click **Revert**.

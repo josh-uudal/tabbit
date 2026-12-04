@@ -23,10 +23,24 @@ uses [Semantic Versioning](https://semver.org/).
   says *Opened*) for a moment, then fades. Switching the toolbar button back to the popup
   closes an open side panel. Not in Opera GX, which has no side panel for
   extensions; there the icon keeps opening the popup.
-- **Drag a tab out of the popup to remove it.** Every tab tile in the popup
-  (board rows and the switcher) can be dragged; while one is, a *Drop here to
-  remove* bar slides up from the bottom edge and turns red when you are over
-  it. Dropping removes the tab and offers *Undo* in a toast for six seconds.
+- **Every group action, everywhere.** The popup, the side panel and the group
+  page now offer the same actions under the same names, in the same order:
+  *Add this tab*, *Pin*, *Follow navigation*, *Archive* (or *Restore*), *Open
+  group page* and *Delete group*. Each surface has a **⋯** menu that lists
+  them all: on the group page's header, at the end of a popup row's icons, and
+  beside every group in the side panel (right-clicking a group's name there
+  opens it too). Archived groups in the side panel are listed under their own
+  *Archived* fold, drawn like the rest, and an archived group's page says
+  *Archived* beside its name. Every menu works from the keyboard: the arrow
+  keys move through it, and Esc closes it and puts you back where you were.
+- **Drag to act.** In the side panel, drag a tab's icon (or tree line) or a
+  whole group by its name, and a bar appears at the bottom with *Done*,
+  *Archive* and *Delete*. A tab can be ticked off or removed; a group can be
+  archived (or restored) or deleted. Areas that don't fit what you're
+  dragging are greyed out. The popup's tab tiles drag to the same bar, which
+  replaces its old *Drop here to remove* bar.
+- **A tab menu in the side panel.** Right-click a tab's icon (or press the menu
+  key on it) for *Open*, *Mark done* and *Remove from group*.
 - **Opening a tab answers back.** Clicking a tab tile presses it in, sweeps a
   wash in the group's colour across it, and swaps its meta line for *↗ Opened*
   for a moment. The tab still opens in the background, so you can open several
@@ -59,6 +73,10 @@ uses [Semantic Versioning](https://semver.org/).
   A, O) still work; the line spelling them out is gone.
 
 ### Changed
+- **Archive, delete and mark done can be undone.** Each shows a toast with
+  *Undo* for six seconds. Deleting a group is now one click on the group page
+  (no more *Confirm delete*); *Undo* brings it back where it was, its place on
+  the board included.
 - **The browser harness is served by `test/serve.py`**, which sends
   `Cache-Control: no-store`. Under `python -m http.server` Chrome kept running
   cached copies of `popup.js` / `modal.js` against freshly edited flows, which

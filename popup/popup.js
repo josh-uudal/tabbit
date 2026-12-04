@@ -22,6 +22,11 @@ import { relativeTime, hostOf, escapeHtml, isSaveableUrl } from "../lib/format.j
 import { paintDeparture, paintVisit, refreshDepartures, visitStatus, compareDepartures } from "../lib/departures.js";
 import { resumeTab, pickRandom } from "../lib/collections.js";
 import { renderPanel } from "./panel.js";
+import {
+  groupMenuItems, tabMenuItems, ACTION_ICONS, setGroupArchived, revertArchive,
+  deleteGroupWithSnapshot, restoreDeletedGroup, releaseDeletedGroup,
+} from "../lib/group-actions.js";
+import { openFloatingMenu } from "../lib/group-menu.js";
 
 /**
  * Where this page is running. The side panel loads the same page with
@@ -174,6 +179,10 @@ function panelContext() {
     toggleDone: async (group, tab, done) => { const { g, t } = await fresh(group, tab); if (t) await toggleTabDone(g, t, done); },
     removeTab: (groupId, tabId) => removeTabFromGroup(groupId, tabId),
     saveSettings: async (patch) => { settings = await updateSettings(patch); },
+    groupMenu: (anchor, group) => openGroupMenu(anchor, group),
+    startDrag: (item) => startDrag(item),
+    endDrag: () => endDrag(),
+    tabMenu: (anchor, group, tab) => openTabMenu(anchor, group, tab),
   };
 }
 
@@ -355,7 +364,7 @@ function wireStaticControls() {
 
   document.getElementById("settings-btn").addEventListener("click", () => chrome.runtime.openOptionsPage());
   document.getElementById("groups").addEventListener("keydown", onBoardKey);
-  wireTrashBar();
+  wireDropBar();
   // Closing the popup is not a reason to leave a removed tab's preview pinned.
   window.addEventListener("pagehide", flushToastExpire);
 
@@ -722,7 +731,7 @@ async function renderMain() {
   );
   document.getElementById("sw-empty").hidden = groups.length > 0;
 
-  if (SURFACE === "panel") renderPanel(shown, panelContext());
+  if (SURFACE === "panel") renderPanel(shown, panelContext(), sortGroups(archived));
   else if (viewMode === "list") renderGroupList(shown);
   else renderSwitcher(shown, archived);
 }
@@ -845,61 +854,187 @@ function groupActionButtons(group, { labelledExpand = false } = {}) {
     b.title = title;
     b.setAttribute("aria-label", title);
     b.innerHTML = svg;
-    b.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
+    b.addEventListener("click", (e) => { e.stopPropagation(); onClick(e.currentTarget); });
     return b;
   };
 
-  const out = [];
+  // The shared list, as icons; Delete is only in the ⋯ menu, so a slip of the
+  // pointer along the tray can't reach it.
+  // Tray icons keep one data-action per control whatever its state (pin for
+  // Pin/Unpin and so on); the click does what the icon currently says.
+  const BASE = { unpin: "pin", unfollow: "follow", restore: "archive" };
+  const out = groupMenuItems(group, "popup")
+    .filter((item) => !item.divider && item.id !== "delete")
+    .map((item) => {
+      if (BASE[item.id] === "follow" || item.id === "follow") {
+        // One label whatever its state, so the layouts compare equal; the
+        // state is carried by aria-pressed and the tooltip instead.
+        const follow = icon("follow", "Follow navigation", ACTION_ICONS.follow,
+          () => runGroupAction(group, item.id), group.followNavigation ? " is-active" : "");
+        follow.setAttribute("aria-pressed", String(!!group.followNavigation));
+        follow.title = followTitle(group);
+        return follow;
+      }
+      const btn = icon(BASE[item.id] ?? item.id, item.label, item.icon, () => runGroupAction(group, item.id),
+        item.id === "unpin" ? " is-active" : "");
+      if (item.id === "open" && labelledExpand) {
+        btn.className = "sw-expand";
+        btn.innerHTML = `${item.icon}<span>${item.label}</span>`;
+      }
+      return btn;
+    });
 
-  out.push(icon(
-    "add", "Add current tab to this group",
-    `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 8v8M8 12h8"/></svg>`,
-    () => addCurrentTabToGroup(group)
-  ));
-
-  // Pinning sorts a group to the top of the active list, which an archived
-  // group is not in — so the control has nothing to do there.
-  if (!group.archived) {
-    out.push(icon(
-      "pin", group.pinned ? "Unpin" : "Pin",
-      `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>`,
-      async () => { group.pinned = !group.pinned; await upsertGroup(group); rerender(); },
-      group.pinned ? " is-active" : ""
-    ));
-  }
-
-  // One label whatever its state, so the layouts compare equal; the state is
-  // carried by aria-pressed and the tooltip instead.
-  const follow = icon(
-    "follow", "Follow navigation", FOLLOW_SVG,
-    () => toggleFollow(group),
-    group.followNavigation ? " is-active" : ""
-  );
-  follow.setAttribute("aria-pressed", String(!!group.followNavigation));
-  follow.title = followTitle(group);
-  out.push(follow);
-
-  out.push(group.archived
-    ? icon(
-      "archive", "Restore from archive",
-      `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6M3 13a9 9 0 1 0 3-7.7L3 8"/></svg>`,
-      () => setArchived(group, false)
-    )
-    : icon(
-      "archive", "Archive group",
-      `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></svg>`,
-      () => setArchived(group, true)
-    ));
-
-  const expandSvg = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>`;
-  const expand = icon("expand", "Expand view", expandSvg, () => openGroupDetail(group.id));
-  if (labelledExpand) {
-    expand.className = "sw-expand";
-    expand.innerHTML = `${expandSvg}<span>Expand view</span>`;
-  }
-  out.push(expand);
-
+  const more = icon("more", "More actions", ACTION_ICONS.more, (btn) => openGroupMenu(btn, group));
+  more.setAttribute("aria-haspopup", "menu");
+  more.setAttribute("aria-expanded", "false");
+  out.push(more);
   return out;
+}
+
+/**
+ * Open a group's full action menu under a button or at a point.
+ * @param {HTMLElement|{x: number, y: number}} anchor The ⋯ button, or where a
+ *   right-click happened.
+ * @param {import("../lib/models.js").TabGroup} group The group.
+ * @returns {void}
+ */
+function openGroupMenu(anchor, group) {
+  openFloatingMenu(anchor, groupMenuItems(group, SURFACE), (id) => runGroupAction(group, id), {
+    label: `Actions for ${group.name}`,
+    // Reserving room makes the popup window grow, which fires a resize.
+    keepOnResize: SURFACE === "popup",
+    onOpen: (menu) => { if (SURFACE === "popup") reserveRoomFor(menu); },
+    onClose: () => { if (SURFACE === "popup") reserveRoomFor(null); },
+  });
+}
+
+/**
+ * Open a saved tab's action menu (side panel) under a button or at a point.
+ * @param {HTMLElement|{x: number, y: number}} anchor Where to open it.
+ * @param {import("../lib/models.js").TabGroup} group The tab's group.
+ * @param {import("../lib/models.js").SavedTab} tab The tab.
+ * @returns {void}
+ */
+function openTabMenu(anchor, group, tab) {
+  openFloatingMenu(anchor, tabMenuItems(tab), (id) => runTabAction(group, tab, id), {
+    label: `Actions for ${tab.title || tab.url}`,
+  });
+}
+
+/**
+ * Do one of a group's shared actions — the same entry point for the tray
+ * icons, the ⋯ menu, the side panel and the drop bar.
+ * @param {import("../lib/models.js").TabGroup} group The group (as drawn; the
+ *   actions that change it read it fresh).
+ * @param {string} id The action's id from lib/group-actions.js.
+ * @returns {Promise<void>}
+ */
+async function runGroupAction(group, id) {
+  if (id === "add") {
+    // Saved whole, so it must start from the stored group: the drawn one can
+    // be behind (the side panel doesn't redraw for scroll positions).
+    const fresh = await getGroup(group.id);
+    if (fresh) await addCurrentTabToGroup(fresh);
+  }
+  else if (id === "pin" || id === "unpin") {
+    await updateGroup(group.id, (g) => {
+      if (g.pinned === (id === "pin")) return false;
+      g.pinned = id === "pin";
+    });
+    rerender();
+  } else if (id === "follow" || id === "unfollow") await setFollowing(group, id === "follow");
+  else if (id === "archive") await archiveWithUndo(group);
+  else if (id === "restore") await restoreWithToast(group);
+  else if (id === "open") await openGroupDetail(group.id);
+  else if (id === "delete") await deleteWithUndo(group);
+}
+
+/**
+ * Do one of a saved tab's actions: open it, tick it off (or back on), or
+ * take it out of its group.
+ * @param {import("../lib/models.js").TabGroup} group The tab's group.
+ * @param {import("../lib/models.js").SavedTab} tab The tab.
+ * @param {string} id "open", "done" or "remove".
+ * @returns {Promise<void>}
+ */
+async function runTabAction(group, tab, id) {
+  if (id === "open") {
+    const g = await getGroup(group.id);
+    const t = g?.tabs.find((x) => x.id === tab.id);
+    if (t) await openSwitcherTab(g, t);
+  } else if (id === "done") await setDoneWithUndo(group.id, tab.id);
+  else if (id === "remove") await removeTabFromGroup(group.id, tab.id);
+}
+
+/**
+ * Archive a group, with an Undo that puts it back as it was.
+ * @param {import("../lib/models.js").TabGroup} group The group.
+ * @returns {Promise<void>}
+ */
+async function archiveWithUndo(group) {
+  const before = await setGroupArchived(group.id, true);
+  if (!before) return;
+  // Open the archived section, so you can see where it went.
+  archivedExpanded = true;
+  await rerender();
+  showToast(`Archived "${group.name}"`, {
+    actionLabel: "Undo",
+    onAction: async () => { await revertArchive(before); await rerender(); },
+  });
+}
+
+/**
+ * Bring an archived group back into the main list.
+ * @param {import("../lib/models.js").TabGroup} group The group.
+ * @returns {Promise<void>}
+ */
+async function restoreWithToast(group) {
+  if (!(await setGroupArchived(group.id, false))) return;
+  await rerender();
+  showToast(`Restored "${group.name}"`);
+}
+
+/**
+ * Delete a group at once, with an Undo that puts it back where it was. Its
+ * previews are let go only when the Undo has expired.
+ * @param {import("../lib/models.js").TabGroup} group The group.
+ * @returns {Promise<void>}
+ */
+async function deleteWithUndo(group) {
+  const snap = await deleteGroupWithSnapshot(group.id);
+  if (!snap) return;
+  await rerender();
+  showToast(`Deleted "${group.name}"`, {
+    actionLabel: "Undo",
+    onAction: async () => { await restoreDeletedGroup(snap); await rerender(); },
+    onExpire: () => releaseDeletedGroup(snap),
+  });
+}
+
+/**
+ * Flip a tab's done state, with an Undo that flips it back.
+ * @param {string} groupId The tab's group.
+ * @param {string} tabId The tab.
+ * @returns {Promise<void>}
+ */
+async function setDoneWithUndo(groupId, tabId) {
+  let done = false;
+  const set = (value) => updateGroup(groupId, (g) => {
+    const t = g.tabs.find((x) => x.id === tabId);
+    if (!t) return false;
+    t.done = value;
+  });
+  const stored = await updateGroup(groupId, (g) => {
+    const t = g.tabs.find((x) => x.id === tabId);
+    if (!t) return false;
+    t.done = done = !t.done;
+  });
+  if (!stored) return;
+  await rerender();
+  showToast(done ? "Marked done" : "Marked not done", {
+    actionLabel: "Undo",
+    onAction: async () => { await set(!done); await rerender(); },
+  });
 }
 
 /**
@@ -1029,7 +1164,7 @@ function renderRowBody(group) {
   // Follow gets words here rather than an icon: unfolded is where people look
   // at a group closely enough to decide it should keep up with them.
   const following = !!group.followNavigation;
-  const follow = button("", `row-btn row-follow${following ? " is-on" : ""}`, () => toggleFollow(group));
+  const follow = button("", `row-btn row-follow${following ? " is-on" : ""}`, () => setFollowing(group, !following));
   follow.innerHTML = `${FOLLOW_SVG}<span>${following ? "Following" : "Follow"}</span>`;
   follow.setAttribute("aria-pressed", String(following));
   follow.title = followTitle(group);
@@ -1099,7 +1234,8 @@ function renderArchived(archived) {
   const toggle = document.getElementById("archived-toggle");
   const body = document.getElementById("archived-body");
 
-  if (archived.length === 0) {
+  // The side panel lists archived groups itself, in its own layout.
+  if (archived.length === 0 || SURFACE === "panel") {
     section.hidden = true;
     return;
   }
@@ -1429,16 +1565,62 @@ async function addCurrentTabToGroup(group) {
 }
 
 // ============================================================
-// Drag a tab out to remove it
+// Drag a tab or a group onto the drop bar
 // ============================================================
 
-/** The tile being dragged, as `{groupId, tabId}`, or null. */
-let dragTile = null;
+/**
+ * What's being dragged toward the drop bar, or null. `done` and `archived`
+ * say how the bar labels its areas (Not done, Restore).
+ * @typedef {{kind: "tab", groupId: string, tabId: string, done: boolean}|{kind: "group", groupId: string, archived: boolean}} DragItem
+ */
+
+/** @type {DragItem|null} */
+let dragItem = null;
 
 /**
- * Make a tile draggable toward the "Drop here to remove" bar. The bar is only
- * shown for the length of the drag, so it costs nothing when you are not
- * removing anything.
+ * Whether a drop area can take what's being dragged: a tab can be ticked off
+ * or removed, a group archived (or restored) or deleted.
+ * @param {string} zone "done", "archive" or "delete".
+ * @param {DragItem} item What's dragged.
+ * @returns {boolean}
+ */
+function zoneTakes(zone, item) {
+  if (zone === "delete") return true;
+  return zone === "done" ? item.kind === "tab" : item.kind === "group";
+}
+
+/**
+ * Start a drag: show the drop bar, labelled for what's dragged.
+ * @param {DragItem} item What's dragged.
+ * @returns {void}
+ */
+function startDrag(item) {
+  dragItem = item;
+  const bar = document.getElementById("p-drop");
+  bar.querySelectorAll(".drop-zone").forEach((z) => {
+    const takes = zoneTakes(z.dataset.zone, item);
+    z.setAttribute("aria-disabled", String(!takes));
+    z.classList.remove("is-drop-target");
+    const label = z.querySelector(".drop-label");
+    if (z.dataset.zone === "done") label.textContent = item.kind === "tab" && item.done ? "Not done" : "Done";
+    if (z.dataset.zone === "archive") label.textContent = item.kind === "group" && item.archived ? "Restore" : "Archive";
+  });
+  bar.hidden = false;
+}
+
+/**
+ * End a drag, dropped or not: hide the bar.
+ * @returns {void}
+ */
+function endDrag() {
+  dragItem = null;
+  const bar = document.getElementById("p-drop");
+  bar.hidden = true;
+  bar.querySelectorAll(".drop-zone").forEach((z) => z.classList.remove("is-drop-target"));
+}
+
+/**
+ * Make a popup tab tile draggable onto the drop bar.
  * @param {HTMLElement} tile The tile.
  * @param {import("../lib/models.js").TabGroup} group The owning group.
  * @param {import("../lib/models.js").SavedTab} tab The tab.
@@ -1447,49 +1629,58 @@ let dragTile = null;
 function wireTileDrag(tile, group, tab) {
   tile.draggable = true;
   tile.addEventListener("dragstart", (e) => {
-    dragTile = { groupId: group.id, tabId: tab.id };
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", tab.url);
     // Dimmed a tick later: dimming now would put the dim in the drag image.
     setTimeout(() => tile.classList.add("is-dragging"), 0);
-    document.getElementById("p-trash").hidden = false;
+    startDrag({ kind: "tab", groupId: group.id, tabId: tab.id, done: !!tab.done });
   });
   tile.addEventListener("dragend", () => {
-    dragTile = null;
     tile.classList.remove("is-dragging");
-    hideTrashBar();
+    endDrag();
   });
 }
 
 /**
- * Hide the remove bar and clear its hover state.
+ * Let the drop bar's areas take a drag, each only what it applies to, and
+ * act on a drop the same way the matching menu entry does.
  * @returns {void}
  */
-function hideTrashBar() {
-  const bar = document.getElementById("p-trash");
-  bar.hidden = true;
-  bar.classList.remove("is-drop-target");
+function wireDropBar() {
+  document.querySelectorAll("#p-drop .drop-zone").forEach((zone) => {
+    zone.addEventListener("dragover", (e) => {
+      if (!dragItem) return;
+      if (!zoneTakes(zone.dataset.zone, dragItem)) { e.dataTransfer.dropEffect = "none"; return; }
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      zone.classList.add("is-drop-target");
+    });
+    zone.addEventListener("dragleave", () => zone.classList.remove("is-drop-target"));
+    zone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const item = dragItem;
+      endDrag();
+      if (item && zoneTakes(zone.dataset.zone, item)) dropOn(zone.dataset.zone, item);
+    });
+  });
 }
 
 /**
- * Let the remove bar take a dragged tile.
- * @returns {void}
+ * Do what a drop on an area means.
+ * @param {string} zone "done", "archive" or "delete".
+ * @param {DragItem} item What was dropped.
+ * @returns {Promise<void>}
  */
-function wireTrashBar() {
-  const bar = document.getElementById("p-trash");
-  bar.addEventListener("dragover", (e) => {
-    if (!dragTile) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    bar.classList.add("is-drop-target");
-  });
-  bar.addEventListener("dragleave", () => bar.classList.remove("is-drop-target"));
-  bar.addEventListener("drop", (e) => {
-    e.preventDefault();
-    const dropped = dragTile;
-    hideTrashBar();
-    if (dropped) removeTabFromGroup(dropped.groupId, dropped.tabId);
-  });
+async function dropOn(zone, item) {
+  if (item.kind === "tab") {
+    if (zone === "done") await setDoneWithUndo(item.groupId, item.tabId);
+    else await removeTabFromGroup(item.groupId, item.tabId);
+    return;
+  }
+  const group = await getGroup(item.groupId);
+  if (!group) return;
+  if (zone === "delete") await runGroupAction(group, "delete");
+  else await runGroupAction(group, group.archived ? "restore" : "archive");
 }
 
 /**
@@ -1625,14 +1816,18 @@ function followTitle(group) {
 /**
  * Turn following on or off for a group, at once — no form to save. Written
  * through updateGroup, because the worker may be mid-write on this group for a
- * followed page change, and a stale copy written back would undo it.
+ * followed page change, and a stale copy written back would undo it. Asking
+ * for the state it's already in does nothing.
  * @param {import("../lib/models.js").TabGroup} group The group.
+ * @param {boolean} on Whether it should follow navigation.
  * @returns {Promise<void>}
  */
-async function toggleFollow(group) {
-  const on = !group.followNavigation;
-  const set = (value) => updateGroup(group.id, (g) => { g.followNavigation = value; });
-  await set(on);
+async function setFollowing(group, on) {
+  const set = (value) => updateGroup(group.id, (g) => {
+    if (!!g.followNavigation === value) return false;
+    g.followNavigation = value;
+  });
+  if (!(await set(on))) { rerender(); return; }
   // Tabs already open were never linked to the group, so following starts
   // with the next one opened from here.
   showToast(on
@@ -1641,28 +1836,6 @@ async function toggleFollow(group) {
     actionLabel: "Undo",
     onAction: async () => { await set(!on); rerender(); },
   });
-  rerender();
-}
-
-/**
- * Archive or restore a group. Archiving clears its pending reminders; restoring
- * reschedules them when the deadline is still in the future.
- * @param {import("../lib/models.js").TabGroup} group The group.
- * @param {boolean} archived The new archived state.
- * @returns {Promise<void>}
- */
-async function setArchived(group, archived) {
-  group.archived = archived;
-  group.archivedAt = archived ? Date.now() : null;
-  if (archived) group.pinned = false;
-  await upsertGroup(group);
-
-  if (archived) {
-    await chrome.runtime.sendMessage({ type: "CLEAR_REMINDERS", groupId: group.id });
-  } else if (group.deadline && group.deadline > Date.now() && group.reminderCount > 0) {
-    await chrome.runtime.sendMessage({ type: "SCHEDULE_REMINDERS", group });
-  }
-  if (archived) archivedExpanded = true;
   rerender();
 }
 

@@ -5,6 +5,8 @@
  * @module test/flows.popup
  */
 
+import * as floatingMenu from "../lib/group-menu.js";
+
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -69,9 +71,9 @@ export async function run(chrome) {
   const iconLabels = (id) => [...rowOf(id).querySelectorAll(".dep-row-bar .row-icons button")]
     .map((b) => b.getAttribute("aria-label").replace(/^Unpin$/, "Pin"));
   T("an unfolded row has no hover tray", rowOf("g-alpha").querySelector(".group-actions"), null);
-  T("its other actions end the button bar", iconLabels("g-alpha"), ["Pin", "Archive group", "Expand view"]);
+  T("its other actions end the button bar", iconLabels("g-alpha"), ["Pin", "Archive", "Open group page", "More actions"]);
   T("nothing is offered twice",
-    rowOf("g-alpha").querySelectorAll('[aria-label="Open all tabs"], [aria-label="Add current tab to this group"]').length, 0);
+    rowOf("g-alpha").querySelectorAll('[aria-label="Open all tabs"], [aria-label="Add this tab"]').length, 0);
   const barRect = rowOf("g-alpha").querySelector(".dep-row-bar").getBoundingClientRect();
   const iconsRect = rowOf("g-alpha").querySelector(".row-icons").getBoundingClientRect();
   T("pushed to the bar's right edge, on the same line",
@@ -123,22 +125,37 @@ export async function run(chrome) {
   T("then it settles", tileOf("g-alpha", "t1").classList.contains("is-opened"), false);
   await closeOpened();
 
-  // --- drag a tile onto the bar to remove it ---------------------------------------
-  T("the remove bar is hidden until a drag", $("p-trash").hidden, true);
+  // --- drag a tile onto the drop bar ----------------------------------------------
+  const bar = $("p-drop");
+  const zone = (z) => bar.querySelector(`[data-zone="${z}"]`);
+  const zoneState = () => ["done", "archive", "delete"].map((z) => `${zone(z).textContent.trim()}${zone(z).getAttribute("aria-disabled") === "true" ? " (off)" : ""}`);
+  const dragTo = async (tile, z, dt = new DataTransfer()) => {
+    tile.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+    zone(z).dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    zone(z).dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    tile.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+    await wait(400);
+  };
+  T("the drop bar is hidden until a drag", bar.hidden, true);
   const dt = new DataTransfer();
   tileOf("g-alpha", "t1").dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
   T("tiles are draggable", tileOf("g-alpha", "t1").draggable, true);
-  T("a drag shows the remove bar", $("p-trash").hidden, false);
+  T("a drag shows the drop bar", bar.hidden, false);
   T("fixed to the popup's bottom edge",
-    [getComputedStyle($("p-trash")).position, getComputedStyle($("p-trash")).bottom], ["fixed", "0px"]);
-  $("p-trash").dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
-  T("hovering it turns it red", $("p-trash").classList.contains("is-drop-target"), true);
-  $("p-trash").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    [getComputedStyle(bar).position, getComputedStyle(bar).bottom], ["fixed", "0px"]);
+  T("a tab can be marked done or deleted, not archived", zoneState(), ["Done", "Archive (off)", "Delete"]);
+  const archiveOver = new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt });
+  zone("archive").dispatchEvent(archiveOver);
+  T("the greyed area refuses it", [archiveOver.defaultPrevented, zone("archive").classList.contains("is-drop-target")], [false, false]);
+  zone("delete").dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  T("hovering Delete lights it up", zone("delete").classList.contains("is-drop-target"), true);
+  zone("delete").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
   await wait(400);
   const alphaTabs = async () => (await chrome.storage.local.get("groups")).groups.find((g) => g.id === "g-alpha").tabs.map((t) => t.id);
-  T("dropping removes the tab", await alphaTabs(), ["t2"]);
+  const alphaDone = async () => (await chrome.storage.local.get("groups")).groups.find((g) => g.id === "g-alpha").tabs.find((t) => t.id === "t1").done;
+  T("dropping on Delete removes the tab", await alphaTabs(), ["t2"]);
   T("the board repaints without it", tileOf("g-alpha", "t1"), null);
-  T("the bar goes away", $("p-trash").hidden, true);
+  T("the bar goes away", bar.hidden, true);
   T("a toast says so, with Undo", [$("p-toast").hidden, $("p-toast").textContent], [false, "Tab removedUndo"]);
   T("up top, over the header — not covering the tabs", $("p-toast").getBoundingClientRect().top < 40, true);
   T("with a way to close it", !!$("p-toast").querySelector('.toast-close[aria-label="Dismiss"]'), true);
@@ -146,15 +163,21 @@ export async function run(chrome) {
   await wait(400);
   T("undo puts it back where it was", await alphaTabs(), ["t1", "t2"]);
   T("and the toast clears", $("p-toast").hidden, true);
+  await dragTo(tileOf("g-alpha", "t1"), "done");
+  T("dropping on Done ticks it off", await alphaDone(), true);
+  T("with an Undo", $("p-toast").querySelector(".toast-msg")?.textContent, "Marked done");
+  $("p-toast").querySelector(".toast-action").click();
+  await wait(400);
+  T("undo unticks it", await alphaDone(), false);
   // A drag that ends anywhere else removes nothing.
   const dt2 = new DataTransfer();
   tileOf("g-alpha", "t1").dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt2 }));
   tileOf("g-alpha", "t1").dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt2 }));
-  T("letting go elsewhere hides the bar and keeps the tab", [$("p-trash").hidden, await alphaTabs()], [true, ["t1", "t2"]]);
+  T("letting go elsewhere hides the bar and keeps the tab", [bar.hidden, await alphaTabs()], [true, ["t1", "t2"]]);
   rowOf("g-alpha").querySelector(".row-toggle").click();
   await wait(300);
   T("and folds back", rowOf("g-alpha").querySelector(".row-toggle").getAttribute("aria-expanded"), "false");
-  T("folded, the hover tray is back with all five", rowOf("g-alpha").querySelectorAll(".group-actions button").length, 5);
+  T("folded, the hover tray is back with all six", rowOf("g-alpha").querySelectorAll(".group-actions button").length, 6);
   T("and none of them is open-all — that lives on the unfolded row and the O key",
     rowOf("g-alpha").querySelectorAll('.group-actions [aria-label="Open all tabs"]').length, 0);
   const trayFollow = (id) => rowOf(id).querySelector('.group-actions [data-action="follow"]');
@@ -322,7 +345,7 @@ export async function run(chrome) {
 
   T("both layouts offer the same group actions, in the same order", listActions, swActions);
   T("and that set is the full one", listActions,
-    ["Add current tab to this group", "Pin", "Follow navigation", "Archive group", "Expand view"]);
+    ["Add this tab", "Pin", "Follow navigation", "Archive", "Open group page", "More actions"]);
 
   // --- the list card's actions are quiet until you reach for them -------------
   document.querySelector(".view-opt[data-layout='list']").click();
@@ -361,5 +384,67 @@ export async function run(chrome) {
   T("a group without a deadline schedules no reminders",
     chrome._log.some((e) => e.api === "runtime.sendMessage" && e.msg.type === "SCHEDULE_REMINDERS"), false);
 
+  // --- the ⋯ menu: every action, Delete included, with Undo -------------------
+  const savedGroups = async () => (await chrome.storage.local.get("groups")).groups;
+  const menuEl = () => document.querySelector(".gm-menu");
+  const menuLabels = () => [...(menuEl()?.querySelectorAll(".menu-item") ?? [])].map((b) => b.textContent.trim());
+  const trayBtn = (id, action) => rowOf(id).querySelector(`[data-action="${action}"]`);
+  const toastMsg = () => $("p-toast").querySelector(".toast-msg")?.textContent;
+  const undoToast = async () => { $("p-toast").querySelector(".toast-action").click(); await wait(400); };
+  await wait(300);
+  trayBtn("g-alpha", "more").click(); await wait(100);
+  T("More actions opens the full menu", menuLabels(),
+    ["Add this tab", "Pin", "Follow navigation", "Archive", "Open group page", "Delete group"]);
+  T("it says it's open", trayBtn("g-alpha", "more").getAttribute("aria-expanded"), "true");
+  T("focus moves into it", document.activeElement?.dataset.action, "add");
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  T("arrow keys move through it", document.activeElement?.dataset.action, "pin");
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  T("Esc closes it", menuEl(), null);
+  T("and the popup's own Esc handling doesn't also fire", $("p-toast").hidden, true);
+
+  const order = (await savedGroups()).map((g) => g.id);
+  trayBtn("g-alpha", "more").click(); await wait(100);
+  menuEl().querySelector('[data-action="delete"]').click(); await wait(400);
+  T("Delete from the menu deletes the group", (await savedGroups()).some((g) => g.id === "g-alpha"), false);
+  T("and offers Undo", [toastMsg(), !!$("p-toast").querySelector(".toast-action")], ['Deleted "Reading list"', true]);
+  await undoToast();
+  T("Undo puts it back where it was", (await savedGroups()).map((g) => g.id), order);
+
+  trayBtn("g-alpha", "archive").click(); await wait(400);
+  T("the tray's Archive archives it", (await savedGroups()).find((g) => g.id === "g-alpha").archived, true);
+  T("with an Undo", toastMsg(), 'Archived "Reading list"');
+  T("and shows where it went", $("archived-body").hidden, false);
+  await undoToast();
+  T("Undo brings it back", (await savedGroups()).find((g) => g.id === "g-alpha").archived, false);
+
+  // The popup grows its window to fit an open menu; that resize must not close it.
+  trayBtn("g-alpha", "more").click(); await wait(100);
+  window.dispatchEvent(new Event("resize"));
+  T("the popup growing to fit the menu doesn't close it", !!menuEl(), true);
+  document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  await wait(50);
+
+  // A menu near the bottom of the window stays inside it.
+  const bottomAnchor = document.createElement("button");
+  bottomAnchor.style.cssText = `position:fixed;right:10px;bottom:2px;height:10px;width:10px`;
+  document.body.appendChild(bottomAnchor);
+  openFloatingMenuForTest(bottomAnchor);
+  const r = menuEl().getBoundingClientRect();
+  T("a menu opened at the bottom edge fits in the window", r.bottom <= innerHeight && r.top >= 0, true);
+  document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  T("a press elsewhere closes it", menuEl(), null);
+  bottomAnchor.remove();
+
   return { pass, fail, lines };
+}
+
+/**
+ * Open a sample floating menu from the shared module, for placement checks.
+ * @param {HTMLElement} anchor What it hangs from.
+ * @returns {void}
+ */
+function openFloatingMenuForTest(anchor) {
+  const items = Array.from({ length: 6 }, (_, i) => ({ id: `x${i}`, label: `Entry ${i}`, icon: `<svg width="14" height="14"></svg>` }));
+  floatingMenu.openFloatingMenu(anchor, items, () => {});
 }
