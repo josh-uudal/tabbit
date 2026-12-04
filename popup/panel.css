@@ -118,7 +118,8 @@ body[data-surface="panel"] .pn-icon.is-fading {
   transition: box-shadow 0.6s ease-out, outline-color 0.6s ease-out, opacity 0.6s ease-out !important;
 }
 
-/* Mouse users get the native title; keyboard users get the same text here. */
+/* The hover line in the header shows what the pointer is on, so icons carry no
+   native title. Keyboard focus also gets this box next to the icon itself. */
 .pn-icon:focus-visible::after {
   content: attr(data-tip); position: absolute; left: 0; top: 26px; z-index: 5;
   width: max-content; max-width: 220px; white-space: normal; text-align: left;
@@ -284,3 +285,28 @@ body[data-surface="panel"] .panel-search { display: flex; }
 .panel-search:focus-within kbd { display: none; }
 
 .pn-nomatch { margin: 0; padding: var(--space-5) var(--space-3); text-align: center; font-size: var(--text-sm); color: var(--text-tertiary); }
+
+/* ---- Hover details (header, second line) --------------------------------------
+   What the pointer (or keyboard focus) is on: a tab's icon, title and site, or
+   a group's name and count. One line of fixed height that never wraps, so
+   nothing below it moves; long titles end in an ellipsis. */
+body[data-surface="panel"] .header { flex-wrap: wrap; row-gap: 4px; }
+body[data-surface="panel"] .panel-hover { display: flex; }
+.panel-hover {
+  flex: 0 0 100%; min-width: 0; height: 20px; overflow: hidden;
+  align-items: center; gap: 6px; white-space: nowrap;
+  font-size: var(--text-xs); line-height: 20px; color: var(--text-tertiary);
+}
+.ph-fav { flex: none; width: 14px; height: 14px; display: grid; place-items: center; }
+.ph-fav img, .ph-fav .pn-letter { width: 14px; height: 14px; font-size: 8px; border-radius: 3px; }
+.ph-sw { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--g); }
+.ph-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); }
+.ph-title.is-done { color: var(--text-tertiary); text-decoration: line-through; }
+.ph-meta {
+  flex: none; max-width: 45%; margin-left: auto;
+  overflow: hidden; text-overflow: ellipsis;
+  font-family: var(--font-mono); font-size: var(--text-2xs);
+}
+.ph-tag { flex: none; font-size: 9px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.ph-tag[data-kind="next"] { color: var(--accent-text); }
+.ph-tag[data-kind="done"] { color: var(--status-ontime); }

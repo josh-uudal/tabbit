@@ -83,6 +83,36 @@ export async function run(chrome) {
   T("a collection gets a visit clock", rowOf("g-beta").querySelector(".pn-clock").dataset.visitAs, "tiles");
   T("count reads done/total", rowOf("g-alpha").querySelector(".pn-count").textContent, "1/2");
 
+  // --- hover details line ---------------------------------------------------------
+  const hoverBox = $("panel-hover");
+  const hoverText = () => [...hoverBox.children].filter((el) => !el.matches(".ph-fav")).map((el) => el.textContent).filter(Boolean);
+  const over = (el) => el.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+  T("the hover line shows in the panel", getComputedStyle(hoverBox).display, "flex");
+  T("it starts with a hint", hoverText(), ["Hover a tab to see its details"]);
+  const lineHeight = hoverBox.offsetHeight;
+  const listTop = $("groups").getBoundingClientRect().top;
+  over(rowOf("g-alpha").querySelector('[data-tab-id="t1"]'));
+  T("hovering an icon shows its title, state and site", hoverText(), ["Chapter one", "Next", "example.com"]);
+  T("tabs carry no native tooltip, the line replaces it",
+    [...document.querySelectorAll("#groups .pn-icon, #groups .pt-title")].filter((el) => el.title).length, 0);
+  over(rowOf("g-alpha").querySelector('[data-tab-id="t2"]'));
+  T("a done tab says so", hoverText().includes("Done"), true);
+  over(rowOf("g-alpha").querySelector(".pn-name"));
+  T("hovering a group's name shows the group", hoverText(), ["Reading list", "1/2 done"]);
+  over(rowOf("g-alpha").querySelector(".pn-icons"));
+  T("the gap between icons keeps what's shown", hoverText(), ["Reading list", "1/2 done"]);
+  const long = "A very long page title ".repeat(12);
+  await setGroups(groups().map((g) => g.id === "g-big"
+    ? { ...g, tabs: g.tabs.map((t) => (t.id === "b5" ? { ...t, title: long } : t)) } : g));
+  over(rowOf("g-big").querySelector('[data-tab-id="b5"]'));
+  const titleEl = hoverBox.querySelector(".ph-title");
+  T("a long title is cut short on one line",
+    [titleEl.textContent === long, titleEl.scrollWidth > titleEl.clientWidth, getComputedStyle(titleEl).textOverflow], [true, true, "ellipsis"]);
+  T("the hover line never changes height", hoverBox.offsetHeight, lineHeight);
+  T("and the list below doesn't move", $("groups").getBoundingClientRect().top, listTop);
+  $("groups").dispatchEvent(new PointerEvent("pointerleave"));
+  T("leaving the list goes back to the hint", hoverText(), ["Hover a tab to see its details"]);
+
   /** Distinct icon rows in a group, counting the +N button. */
   const rowsOfIcons = (row) => new Set([...row.querySelectorAll(".pn-icons > .pn-icon, .pn-icons > .pn-more")].map((el) => el.offsetTop)).size;
   const perRow = (row) => {

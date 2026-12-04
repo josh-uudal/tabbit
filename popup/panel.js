@@ -144,6 +144,126 @@ export function renderPanel(all, ctx) {
   const focus = focusKey();
   draw(all, ctx);
   restoreFocus(focus);
+  wireHover();
+  refreshHover();
+}
+
+// ============================================================
+// Hover details
+// ============================================================
+
+/** Whether the list has its hover listeners yet. */
+let hoverWired = false;
+/** What the hover line is showing, so moving within it doesn't rebuild it. */
+let hoverKey = "";
+
+/**
+ * Wire the hover line, once. The pointer decides what it shows; keyboard focus
+ * does when the pointer isn't over the list. Gaps inside a group (between
+ * icons) keep what's shown, so sweeping along a row doesn't flicker.
+ * @returns {void}
+ */
+function wireHover() {
+  if (hoverWired) return;
+  const list = document.getElementById("groups");
+  if (!list || !document.getElementById("panel-hover")) return;
+  hoverWired = true;
+  list.addEventListener("pointerover", (e) => {
+    const hit = hoverTarget(e.target);
+    if (hit || !e.target.closest?.(".pn-group")) showHover(hit);
+  });
+  list.addEventListener("pointerleave", () => showHover(hoverTarget(focusedInList())));
+  list.addEventListener("focusin", (e) => { if (!list.matches(":hover")) showHover(hoverTarget(e.target)); });
+  list.addEventListener("focusout", (e) => {
+    if (!list.contains(e.relatedTarget) && !list.matches(":hover")) showHover(null);
+  });
+}
+
+/**
+ * The element in the list with keyboard focus, if any.
+ * @returns {Element|null}
+ */
+function focusedInList() {
+  const el = document.activeElement;
+  return el && document.getElementById("groups")?.contains(el) ? el : null;
+}
+
+/**
+ * Show again whatever is under the pointer (or focused) after a redraw, which
+ * may have changed it, removed it, or replaced its element.
+ * @returns {void}
+ */
+function refreshHover() {
+  const list = document.getElementById("groups");
+  if (!list || !document.getElementById("panel-hover")) return;
+  const under = [...list.querySelectorAll(":hover")].pop();
+  hoverKey = "";
+  showHover(hoverTarget(under || focusedInList()));
+}
+
+/**
+ * What an element in the list stands for: a tab (an icon, or a tree line) or a
+ * group (its name line).
+ * @param {Element|null} el The element under the pointer or focused.
+ * @returns {{g: object, t?: object, isNext?: boolean}|null}
+ */
+function hoverTarget(el) {
+  if (!el?.closest) return null;
+  const tabEl = el.closest(".pn-icon[data-tab-id], .pt-tab[data-tab-id]");
+  const groupEl = tabEl || el.closest(".pn-line, .pt-group");
+  const g = drawn.get(groupEl?.closest("[data-group-id]")?.dataset.groupId);
+  if (!g) return null;
+  if (!tabEl) return { g };
+  const t = g.tabs.find((x) => x.id === tabEl.dataset.tabId);
+  return t ? { g, t, isNext: tabEl.classList.contains("is-next") } : null;
+}
+
+/**
+ * Fill the hover line: a tab's icon, title, site and state, a group's colour,
+ * name and count, or a hint when the pointer is elsewhere.
+ * @param {{g: object, t?: object, isNext?: boolean}|null} hit What to describe.
+ * @returns {void}
+ */
+function showHover(hit) {
+  const box = document.getElementById("panel-hover");
+  if (!box) return;
+  const key = !hit ? "" : hit.t
+    ? `t:${hit.t.id}:${hit.t.done}:${hit.isNext}:${hit.t.title}:${hit.t.url}`
+    : `g:${hit.g.id}:${hit.g.name}:${hit.g.tabs.length}:${hit.g.tabs.filter((t) => t.done).length}`;
+  if (key && key === hoverKey) return;
+  hoverKey = key;
+  box.replaceChildren();
+  box.style.setProperty("--g", hit ? GROUP_COLOR_HEX[hit.g.color] || "var(--text-tertiary)" : "");
+  const span = (cls, text) => {
+    const s = document.createElement("span");
+    s.className = cls;
+    s.textContent = text;
+    return s;
+  };
+  if (!hit) {
+    box.append(span("ph-hint", "Hover a tab to see its details"));
+    return;
+  }
+  if (hit.t) {
+    const { t } = hit;
+    const fav = span("ph-fav", "");
+    fav.appendChild(favOf(t));
+    const title = span("ph-title", t.title || t.url);
+    if (t.done) title.classList.add("is-done");
+    box.append(fav, title);
+    if (hit.isNext || t.done) {
+      const tag = span("ph-tag", hit.isNext ? "Next" : "Done");
+      tag.dataset.kind = hit.isNext ? "next" : "done";
+      box.append(tag);
+    }
+    box.append(span("ph-meta", hostOf(t.url).replace(/^www\./, "")));
+    return;
+  }
+  const { g } = hit;
+  const done = g.tabs.filter((t) => t.done).length;
+  const n = g.tabs.length;
+  const count = g.deadline != null ? `${done}/${n} done` : `${n} ${n === 1 ? "tab" : "tabs"}`;
+  box.append(span("ph-sw", ""), span("ph-title", g.name), span("ph-meta", count));
 }
 
 /**
@@ -370,7 +490,6 @@ export function tabIcon(g, t, isNext, ctx) {
   const host = hostOf(t.url);
   const label = `${t.title || t.url}, ${host}`;
   btn.setAttribute("aria-label", label);
-  btn.title = isNext ? `${t.title || t.url}\n${host} · next up` : `${t.title || t.url}\n${host}`;
   btn.dataset.tip = isNext ? `${label} · next up` : label;
   btn.appendChild(favOf(t));
   btn.addEventListener("click", () => openWithMark(ctx, g, t));
@@ -732,7 +851,6 @@ function treeTab(g, t, isNext, ctx) {
   title.type = "button";
   title.className = "pt-title";
   title.textContent = t.title || t.url;
-  title.title = `${t.title || t.url}\n${hostOf(t.url)}`;
   title.addEventListener("click", () => openWithMark(ctx, g, t));
 
   const side = document.createElement("span");
