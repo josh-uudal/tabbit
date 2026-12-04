@@ -1,0 +1,286 @@
+/* ============================================================
+   Tabbit: side panel
+   The popup page in side panel mode (body[data-surface="panel"]). Every rule
+   here is scoped to that, so the popup itself is untouched.
+   ============================================================ */
+
+/* The panel is as wide as the user drags it, and full height. */
+html:has(body[data-surface="panel"]),
+body[data-surface="panel"] { width: auto; min-width: 0; }
+body[data-surface="panel"] .app { width: auto; height: 100vh; max-height: none; }
+
+/* No motion in the panel: it sits beside the page all the time, so nothing in
+   it slides, fades, flips or wipes. States still change, just instantly. This
+   also covers the popup rules the panel inherits (toasts, the trash bar, the
+   opened-tab wash, countdown flips). The one exception is the glow on a tab
+   you just opened, which fades out rather than switching off (.is-fading). */
+body[data-surface="panel"] *,
+body[data-surface="panel"] *::before,
+body[data-surface="panel"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* One layout per panel, picked with its own toggle: no View menu. */
+body[data-surface="panel"] .view-wrap { display: none; }
+body[data-surface="panel"] #view-btn { display: none; }
+
+/* ---- Group list ------------------------------------------------------------ */
+.pn-sec {
+  display: flex; align-items: baseline; justify-content: space-between;
+  padding: var(--space-2) var(--space-3) var(--space-1);
+}
+.pn-sec-title {
+  margin: 0; font-size: var(--text-2xs); font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-tertiary);
+}
+.pn-sec-count { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-tertiary); }
+
+/* Two lines per group: name and clock, then the tab icons. The group colour
+   is a bar down the left edge. */
+.pn-group {
+  position: relative;
+  padding: 6px var(--space-3) var(--space-2) calc(var(--space-3) + 2px);
+  border-bottom: 1px solid var(--border);
+}
+.pn-group::before {
+  content: ""; position: absolute; left: var(--space-1); top: 7px; bottom: 7px;
+  width: 3px; border-radius: 2px; background: var(--g);
+}
+.pn-line { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 20px; }
+.pn-name {
+  min-width: 0; flex: 0 1 auto; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: var(--text-md); font-weight: 500; color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
+}
+.pn-name:hover { text-decoration: underline; text-underline-offset: 2px; }
+.pn-count { flex: none; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-tertiary); }
+
+/* The + to add the page you're on: there on hover or focus, out of the way otherwise. */
+.pn-add {
+  flex: none; display: grid; place-items: center; width: 20px; height: 20px;
+  padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--bg-card); color: var(--text-secondary); cursor: pointer;
+  opacity: 0; transition: opacity 0.12s ease;
+}
+.pn-group:hover .pn-add, .pn-group:focus-within .pn-add { opacity: 1; }
+.pn-add:hover:not([aria-disabled="true"]) { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.pn-add[aria-disabled="true"] { cursor: not-allowed; color: var(--text-faint); }
+
+/* Clock over status word, right-aligned. Tiles go flat here: the panel is a
+   list, not the board, and boxed tiles would cost a line of height. */
+.pn-time { margin-left: auto; flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.pn-clock { font-size: var(--text-base); gap: 0; }
+.pn-clock .dep-tile { width: auto; height: auto; background: none; border: 0; }
+.pn-clock .dep-tile::after, .pn-clock .dep-tile::before { content: none; }
+.pn-clock .dep-gap { width: 0.3em; }
+.pn-status.dep-flap {
+  padding: 0; border: 0; background: none; font-family: var(--font-ui);
+  font-size: 9px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-tertiary);
+}
+.pn-status.dep-flap[data-kind="delayed"]  { color: var(--status-delayed); }
+.pn-status.dep-flap[data-kind="boarding"] { color: var(--accent-text); }
+.pn-status.dep-flap[data-kind="ontime"],
+.pn-status.dep-flap[data-kind="departed"] { color: var(--status-ontime); }
+.pn-status.dep-flap[data-kind="idle"]     { color: var(--status-idle); }
+
+/* ---- Tab icons --------------------------------------------------------------
+   20px icons, 4px apart: panel.js counts how many fit with the same numbers. */
+.pn-icons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.pn-icons[hidden] { display: none; }
+.pn-icon {
+  position: relative; width: 20px; height: 20px; padding: 0; flex: none;
+  display: grid; place-items: center; border: 0; border-radius: var(--radius-sm);
+  background: var(--bg-hover); cursor: pointer;
+}
+.pn-icon img { width: 20px; height: 20px; border-radius: 4px; display: block; }
+.pn-letter {
+  font-size: 11px; font-weight: 700; line-height: 1; color: var(--bg-base);
+  width: 20px; height: 20px; display: grid; place-items: center;
+  border-radius: 4px; background: var(--g);
+}
+.pn-icon:hover { background: var(--border-strong); box-shadow: 0 0 0 2px var(--bg-hover); }
+.pn-icon.is-done { opacity: 0.3; }
+.pn-icon.is-done:hover { opacity: 0.7; }
+.pn-icon.is-next { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+.pn-icon:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 1px; z-index: 2; }
+/* A click answers at once: the icon sits pressed while the button is down,
+   then wears a ring and glow in its group colour for a moment after the tab
+   opens. The ring is drawn as shadows, not an outline, so it can fade:
+   panel.js swaps is-opened for is-fading, the one transition the panel has. */
+.pn-icon:active { transform: scale(0.85); }
+.pn-icon.is-opened, .pn-icon.is-opened:focus-visible {
+  opacity: 1; outline-color: transparent; z-index: 2;
+  box-shadow: 0 0 0 1px var(--bg-base), 0 0 0 3px var(--g), 0 0 0 7px color-mix(in srgb, var(--g) 35%, transparent);
+}
+.pn-icon.is-fading { z-index: 2; }
+body[data-surface="panel"] .pn-icon.is-fading {
+  transition: box-shadow 0.6s ease-out, outline-color 0.6s ease-out, opacity 0.6s ease-out !important;
+}
+
+/* Mouse users get the native title; keyboard users get the same text here. */
+.pn-icon:focus-visible::after {
+  content: attr(data-tip); position: absolute; left: 0; top: 26px; z-index: 5;
+  width: max-content; max-width: 220px; white-space: normal; text-align: left;
+  padding: 5px 8px; border-radius: var(--radius-md);
+  background: var(--bg-hover); border: 1px solid var(--border-strong);
+  font-size: var(--text-xs); font-weight: 400; color: var(--text-primary); line-height: 1.35;
+}
+
+/* Exactly two icon slots wide (2 × 20 + 4): panel.js reserves that much room. */
+.pn-more {
+  width: 44px; height: 20px; padding: 0; flex: none;
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--bg-card); color: var(--text-secondary); cursor: pointer;
+  font-family: var(--font-mono); font-size: var(--text-2xs); line-height: 1;
+}
+.pn-more:hover, .pn-more[aria-expanded="true"] { color: var(--text-primary); border-color: var(--text-tertiary); }
+
+.pn-foot {
+  display: flex; justify-content: flex-end;
+  padding: var(--space-2) var(--space-3); font-size: var(--text-xs); color: var(--text-tertiary);
+}
+
+/* A collection's clock already says it ("NEW", "2D"); its word only adds news when it's idle. */
+.pn-status[data-visit-as]:not([data-kind="idle"]) { display: none; }
+
+/* ---- Overflow dropdown -------------------------------------------------------
+   Under a group's icon rows, laid over the groups below so the list holds
+   still. Scrolls past about six rows of icons. */
+.pn-drop {
+  position: absolute; z-index: 10;
+  display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start;
+  max-height: calc(6 * 24px + 12px); overflow-y: auto;
+  padding: 6px; border-radius: var(--radius-md);
+  background: var(--bg-surface); border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.5);
+}
+
+/* ---- Layout toggle (header) -------------------------------------------------- */
+body[data-surface="panel"] #panel-layout { display: inline-flex; }
+.panel-layout { border: 1px solid var(--border-strong); border-radius: var(--radius-md); overflow: hidden; }
+.panel-layout-btn {
+  width: 26px; height: 24px; display: grid; place-items: center; padding: 0;
+  border: 0; background: none; color: var(--text-tertiary); cursor: pointer;
+}
+.panel-layout-btn + .panel-layout-btn { border-left: 1px solid var(--border-strong); }
+.panel-layout-btn[aria-pressed="true"] { background: var(--bg-hover); color: var(--text-primary); }
+.panel-layout-btn:hover { color: var(--text-primary); }
+
+/* ---- Tree (A2) ----------------------------------------------------------------
+   26px group lines, 22px tab lines. */
+.pt-group {
+  display: flex; align-items: center; gap: 4px; height: 26px;
+  padding: 0 var(--space-3) 0 6px;
+}
+.pt-group:hover { background: var(--bg-surface); }
+.pt-toggle {
+  flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px;
+  padding: 0; border: 0; background: none; color: var(--text-primary); cursor: pointer; font: inherit; text-align: left;
+}
+.pt-chev { flex: none; color: var(--text-tertiary); transition: transform 0.12s ease; }
+.pt-toggle[aria-expanded="true"] .pt-chev { transform: rotate(90deg); }
+.pt-toggle[aria-expanded="true"] { font-weight: 500; }
+.pt-sw { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--g); }
+.pt-name { min-width: 0; font-size: var(--text-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-count { flex: none; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-tertiary); }
+.pt-page {
+  flex: none; width: 20px; height: 20px; display: grid; place-items: center; padding: 0;
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary);
+  cursor: pointer; opacity: 0;
+}
+.pt-group:hover .pt-page, .pt-group:focus-within .pt-page { opacity: 1; }
+.pt-page:hover { background: var(--bg-hover); color: var(--text-primary); }
+.pt-group:not(:hover):not(:focus-within) .pn-add { width: 0; border-width: 0; overflow: hidden; }
+.pt-clock { flex: none; min-width: 48px; text-align: right; font-size: var(--text-xs); }
+.pt-clock.dep-short[data-kind="none"], .pt-clock[data-visit-as] { color: var(--text-tertiary); }
+.pt-clock[data-visit-as][data-kind="idle"] { color: var(--status-idle); }
+
+.pt-tab {
+  position: relative; display: flex; align-items: center; gap: 7px; height: 22px;
+  padding: 0 var(--space-3) 0 30px; font-size: var(--text-sm);
+}
+.pt-tab:hover, .pt-tab:focus-within { background: var(--bg-hover); }
+.pt-tab.is-next { background: var(--accent-soft); }
+.pt-fav { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
+.pt-fav img, .pt-fav .pn-letter { width: 16px; height: 16px; font-size: 9px; }
+.pt-title {
+  flex: 1; min-width: 0; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; color: var(--text-primary); text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pt-tab:active { background: var(--border-strong); }
+.pt-tab.is-opened { background: color-mix(in srgb, var(--g) 22%, transparent); box-shadow: inset 2px 0 0 var(--g); }
+.pt-opened { display: none; flex: none; font-size: 9px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: color-mix(in srgb, var(--g) 65%, white); }
+.pt-tab.is-opened .pt-opened, .pt-tab.is-fading .pt-opened { display: inline; }
+.pt-tab.is-fading .pt-opened { opacity: 0; }
+.pt-tab.is-opened .pt-host, .pt-tab.is-opened .pt-next,
+.pt-tab.is-fading .pt-host, .pt-tab.is-fading .pt-next { display: none; }
+body[data-surface="panel"] .pt-tab.is-fading,
+body[data-surface="panel"] .pt-tab.is-fading .pt-opened {
+  transition: background-color 0.6s ease-out, box-shadow 0.6s ease-out, opacity 0.6s ease-out !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  body[data-surface="panel"] .pn-icon.is-fading,
+  body[data-surface="panel"] .pt-tab.is-fading,
+  body[data-surface="panel"] .pt-tab.is-fading .pt-opened { transition: none !important; }
+}
+.pt-tab.is-done .pt-title { color: var(--text-tertiary); text-decoration: line-through; }
+.pt-host { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-tertiary); }
+.pt-next { flex: none; font-size: 9px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-text); }
+/* Actions float over the site on hover, so a row never reflows. */
+.pt-acts {
+  position: absolute; right: var(--space-2); top: 50%; transform: translateY(-50%);
+  display: flex; gap: 2px; padding-left: var(--space-1); background: var(--bg-hover);
+  opacity: 0; pointer-events: none;
+}
+.pt-tab:hover .pt-acts, .pt-tab:focus-within .pt-acts { opacity: 1; pointer-events: auto; }
+.pt-acts button {
+  width: 18px; height: 18px; display: grid; place-items: center; padding: 0;
+  border: 0; border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-secondary); cursor: pointer;
+}
+.pt-acts button:hover { color: var(--text-primary); background: var(--border-strong); }
+.pt-tab.is-done .pt-done { color: var(--status-ontime); }
+.pt-more, .pt-empty {
+  display: block; height: 22px; padding: 0 0 0 53px; border: 0; background: none; text-align: left;
+  font: inherit; font-size: var(--text-xs); color: var(--text-tertiary);
+}
+.pt-more { cursor: pointer; width: 100%; }
+.pt-more:hover { color: var(--text-primary); }
+.pt-collapse {
+  margin-right: auto; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: var(--text-xs); color: var(--text-tertiary);
+}
+.pt-collapse:hover:not(:disabled) { color: var(--text-primary); }
+.pt-collapse:disabled { opacity: 0.5; cursor: default; }
+.pn-foot { gap: var(--space-2); }
+
+/* ---- Header: one slim row in the panel ---------------------------------------
+   The brand name and the New group label give way to the search box; the
+   button keeps its + and its accessible name. */
+body[data-surface="panel"] .header { gap: 6px; padding-left: var(--space-2); padding-right: var(--space-2); }
+body[data-surface="panel"] .brand-name { display: none; }
+body[data-surface="panel"] .header-right { gap: 6px; }
+body[data-surface="panel"] #new-group-btn {
+  width: 26px; height: 26px; padding: 0; justify-content: center; font-size: 0; gap: 0;
+}
+body[data-surface="panel"] #new-group-btn svg { width: 14px; height: 14px; }
+
+body[data-surface="panel"] .panel-search { display: flex; }
+.panel-search {
+  flex: 1; min-width: 0; height: 26px; align-items: center; gap: 6px;
+  padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg-card); color: var(--text-tertiary);
+}
+.panel-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.panel-search input {
+  flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none;
+  font: inherit; font-size: var(--text-sm); color: var(--text-primary);
+}
+.panel-search input::placeholder { color: var(--text-tertiary); }
+.panel-search input::-webkit-search-cancel-button { display: none; }
+.panel-search kbd { flex: none; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-tertiary); }
+.panel-search:focus-within kbd { display: none; }
+
+.pn-nomatch { margin: 0; padding: var(--space-5) var(--space-3); text-align: center; font-size: var(--text-sm); color: var(--text-tertiary); }

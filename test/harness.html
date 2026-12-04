@@ -26,13 +26,17 @@
      * driven and asserted against. The surface's own HTML and scripts are the
      * ones that ship — only `chrome.*` is faked (see mock-chrome.js).
      *
-     * ?surface=popup|modal   which page to mount (default popup)
+     * ?surface=popup|panel|modal|options   which page to mount (default popup)
      * ?groupId=…             forwarded to the detail page
      */
     import { installMockChrome, fakeTabs } from "./mock-chrome.js";
 
     const params = new URLSearchParams(location.search);
-    const which = params.get("surface") === "modal" ? "modal" : "popup";
+    // ?surface=panel mounts the popup too: popup.js reads the same query string
+    // and switches itself into side panel mode. Only the flow file differs.
+    const which = ["modal", "options"].includes(params.get("surface")) ? params.get("surface") : "popup";
+    const flows = params.get("surface") === "panel" ? "panel" : which;
+    if (flows === "panel") document.getElementById("surface").style.width = "340px";
     const status = document.getElementById("status");
 
     const GROUPS = [
@@ -59,9 +63,52 @@
       },
     ];
 
+    // A test run starts from a clean slate: folded rows, open sections and the
+    // like are cosmetic state in localStorage, and a run (or a person poking at
+    // the harness) can leave them set for the next one.
+    if (params.get("run")) {
+      Object.keys(localStorage).filter((k) => k.startsWith("tabbit-")).forEach((k) => localStorage.removeItem(k));
+    }
+
+    // ?seed=stress&groups=N&tabs=M swaps in a large generated seed for eyeballing
+    // how the surfaces cope with volume: long names, tags, mixed deadlines and
+    // done tabs. Not used by the flows, which assert against GROUPS.
+    const COLORS = ["blue", "green", "red", "yellow", "purple", "pink"];
+    function stressGroups(nGroups, nTabs) {
+      const day = 86400000;
+      return Array.from({ length: nGroups }, (_, g) => ({
+        id: g === 0 ? "g-alpha" : `g-stress-${g}`,
+        name: g % 5 === 0
+          ? `Group ${g + 1} with a deliberately long name that should truncate somewhere sensible`
+          : `Group ${g + 1}`,
+        color: COLORS[g % COLORS.length],
+        createdAt: Date.now() - (g + 1) * day,
+        deadline: g % 3 === 0 ? null : Date.now() + ((g % 7) - 2) * day,
+        reminderMode: g % 2 ? "quick" : "consistency", reminderCount: g % 4,
+        pinned: g % 6 === 1, archived: false,
+        tags: g % 4 === 0 ? ["research", "work", "long-tag-name-here"] : [],
+        followNavigation: g % 2 === 0, repeat: "none", lastResetAt: null,
+        lastOpenedAt: null,
+        tabs: Array.from({ length: g === 0 ? nTabs : (g * 7) % (nTabs + 1) }, (_, t) => ({
+          id: `t-${g}-${t}`,
+          url: `https://example${t % 9}.com/a/very/long/path/segment-${t}?q=${"x".repeat(t % 40)}`,
+          title: t % 4 === 0
+            ? `Tab ${t + 1} — an extremely long page title that goes on and on to test wrapping and ellipsis behaviour`
+            : `Tab ${t + 1}`,
+          favIconUrl: "", previewKey: null, addedAt: Date.now() - t * 60000,
+          done: t % 5 === 2, note: t % 6 === 0 ? "a note" : "", preDoneIndex: null,
+          lastOpenedAt: null, scrollY: 0,
+        })),
+      }));
+    }
+    const stress = params.get("seed") === "stress";
+    const seedGroups = stress
+      ? stressGroups(+params.get("groups") || 40, +params.get("tabs") || 60)
+      : GROUPS;
+
     const chrome = installMockChrome({
-      groups: structuredClone(GROUPS),
-      settings: { defaultMode: "consistency", defaultReminderCount: 3, popupLayout: "list" },
+      groups: structuredClone(seedGroups),
+      settings: { defaultMode: "consistency", defaultReminderCount: 3, popupLayout: params.get("layout") === "switcher" ? "switcher" : "list", modalTabStyle: "thumb" },
       // Five web pages, one local file and one chrome:// page: the pickers are
       // meant to offer the first six and drop the last, which only a seed
       // carrying all three kinds can show.
@@ -94,7 +141,8 @@
     });
     // The detail page reads its target off the query string.
     if (which === "modal" && !params.get("groupId")) {
-      history.replaceState(null, "", `${location.pathname}?surface=modal&groupId=g-alpha`);
+      params.set("groupId", "g-alpha");
+      history.replaceState(null, "", `${location.pathname}?${params}`);
     }
 
     // The surface registers its entry point on DOMContentLoaded, which fired
@@ -105,7 +153,7 @@
     // Assertions poll this: module loading and the surface's own first render
     // are both async, so "the page is up" is not the same as "boot finished".
     await new Promise((r) => setTimeout(r, 300));
-    globalThis.__harness = { chrome, which, seed: GROUPS };
+    globalThis.__harness = { chrome, which, seed: seedGroups };
     status.textContent = `ready · ${which}`;
     document.title = `harness ready · ${which}`;
 
@@ -114,8 +162,17 @@
     if (params.get("run")) {
       // Cache-busted: an edited flow file that the browser serves from cache
       // reports the previous run's results, which is worse than no results.
-      const { run } = await import(`./flows.${which}.js?v=${Date.now()}`);
-      const { pass, fail, lines } = await run(chrome);
+      const { run } = await import(`./flows.${flows}.js?v=${Date.now()}`);
+      // A flow that throws would otherwise leave the page on "ready" forever,
+      // which a driver can't tell from a run still going. Report it as a
+      // failure instead, with the error as the one line that matters.
+      let pass = 0, fail = 0, lines = [];
+      try {
+        ({ pass, fail, lines } = await run(chrome));
+      } catch (err) {
+        fail = 1;
+        lines = [`FAIL the run threw before finishing\n       ${err?.stack ?? err}`];
+      }
       globalThis.__results = { pass, fail, lines };
       status.textContent = `${pass} passed, ${fail} failed`;
       status.style.color = fail ? "#E55B5B" : "#4ECB8D";

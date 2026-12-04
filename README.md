@@ -64,6 +64,10 @@ keep my tabs organized based on their category.
 - **Group-detail page.** A sidebar switches groups without leaving the page,
   **Ctrl/Cmd+K** searches across all of them, and selecting a tab opens a drawer
   with its preview, note, and actions.
+- **Side panel** *(Chrome, Brave)*. Keep Tabbit open beside the page: every
+  group as rows of tab icons or as a compact tree, with search. Turn it on under
+  *Settings → Toolbar button*, or right-click the Tabbit icon → *Open side
+  panel*.
 - **Follow navigation** *(opt-in, per group)*. Keep browsing a tab you reopened
   and the saved link moves with you, down to the point on the page where you
   stopped. Same site only, with a one-click **Revert**.
@@ -76,8 +80,8 @@ detection · auto-archive · export / import backups.
 
 ## Usage
 
-1. Click the toolbar icon, then **New group** (or **Save window**).
-2. Tick the tabs to include, give the group a name, pick a color, and optionally
+1. Click the toolbar icon, then **New group**.
+2. Tick the tabs to include (or **Select all** for the whole window), give the group a name, pick a color, and optionally
    set a deadline, reminder count, and mode.
 3. Click **Save group**. The tabs are snapshotted and closed.
 4. Click a group to open its **detail page** in a new tab; edit it, add notes,

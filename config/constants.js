@@ -66,8 +66,9 @@ export const REPEATS = {
 /**
  * A selectable tab group color.
  * @typedef {Object} GroupColor
- * @property {string} key Stable color identifier.
- * @property {string} hex Hex value used to render the group's color dot.
+ * @property {string} key   Stable color identifier, stored on groups.
+ * @property {string} label Name shown and announced for the swatch.
+ * @property {string} hex   Hex value used to render the group's color dot.
  */
 
 /**
@@ -76,12 +77,15 @@ export const REPEATS = {
  * @type {GroupColor[]}
  */
 export const GROUP_COLORS = [
-  { key: "blue",   hex: "#3B82F6" },
-  { key: "red",    hex: "#EF4444" },
-  { key: "yellow", hex: "#F59E0B" },
-  { key: "green",  hex: "#10B981" },
-  { key: "pink",   hex: "#EC4899" },
-  { key: "purple", hex: "#8B5CF6" },
+  { key: "blue",   label: "Blue",   hex: "#5B9BFF" },
+  { key: "red",    label: "Red",    hex: "#E5484D" },
+  // "yellow" renders cyan: amber is the accent now, and a yellow label beside
+  // an amber "boarding" flap reads as the same thing. The key stays, so saved
+  // groups keep their colour without a migration.
+  { key: "yellow", label: "Cyan",   hex: "#2FC1D3" },
+  { key: "green",  label: "Green",  hex: "#59C96B" },
+  { key: "pink",   label: "Pink",   hex: "#F06BA8" },
+  { key: "purple", label: "Purple", hex: "#A78BFA" },
 ];
 
 /**
@@ -94,13 +98,12 @@ export const GROUP_COLOR_HEX = Object.fromEntries(
 );
 
 /**
- * The UI accent color (indigo). Reserved for the interface, so it is
- * deliberately not offered as a tab group color (group-purple #8B5CF6 is a
- * different, warmer hue).
+ * The UI accent (amber). Reserved for actions and the "boarding" status, so it
+ * is deliberately not offered as a group color.
  * @readonly
  * @type {string}
  */
-export const ACCENT = "#6366F1";
+export const ACCENT = "#FFB000";
 
 /**
  * Default settings written on install.
@@ -112,6 +115,9 @@ export const DEFAULT_SETTINGS = {
   defaultReminderCount: 3,
   // Popup layout: "list" (every group, all tabs) or "switcher" (one group).
   popupLayout: "list",
+  // Board row density in the popup's list layout: "comfortable" (countdown
+  // over status, name over what's next) or "compact" (one line per group).
+  popupRowStyle: "comfortable",
   // Detail page: "list" (one group in depth) or "board" (several groups side by
   // side). The board's contents are a personal arrangement, so they persist as
   // an ordered list of group ids rather than as coordinates — an order survives
@@ -129,15 +135,23 @@ export const DEFAULT_SETTINGS = {
   // When false, the service worker stops capturing page screenshots as you
   // browse — saves storage at the cost of image thumbnails.
   capturePreviews: true,
-  // Group-detail tab list density: "thumb" (image cards), "compact" (favicon +
-  // title + meta), or "minimal" (favicon + title only, meta on hover). The
-  // popup has no density setting — it picks from the group's size.
-  modalTabStyle: "thumb",
+  // Group-detail tab list density: "timetable" (No. / tab / saved / status
+  // rows — the default), "thumb" (image cards), "compact" (favicon + title +
+  // meta), or "minimal" (favicon + title only, meta on hover).
+  modalTabStyle: "timetable",
   // Board column row density: "comfortable" (as the list view's rows have
   // always been), "compact" (tighter, smaller favicon), or "minimal" (title
   // only). A column is a fixed 300px in a sideways-scrolling row, so density
   // here buys rows on screen rather than detail per row.
   boardRowStyle: "comfortable",
+  // What the toolbar button opens: "popup" or "sidepanel" (where the browser
+  // has a side panel for extensions; Opera GX doesn't, and always gets the popup).
+  toolbarAction: "popup",
+  // Side panel layout: "icons" (two lines per group: name, then a row of tab
+  // icons) or "tree" (one line per group, tabs listed under the open ones).
+  panelLayout: "icons",
+  // Groups left open in the side panel's tree layout.
+  panelOpenIds: [],
 };
 
 /**
@@ -146,6 +160,15 @@ export const DEFAULT_SETTINGS = {
  * @type {ReadonlyArray<"thumb"|"compact"|"minimal">}
  */
 export const PREVIEW_STYLES = ["thumb", "compact", "minimal"];
+
+/**
+ * Group-page tab densities in cycle order. The popup keeps PREVIEW_STYLES;
+ * the detail page adds the timetable — No. / tab / saved / status — first,
+ * because it is the default and the board it belongs to.
+ * @readonly
+ * @type {string[]}
+ */
+export const MODAL_TAB_STYLES = ["timetable", "thumb", "compact", "minimal"];
 
 /**
  * Board row densities in cycle order. A separate scale from {@link

@@ -7,6 +7,125 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Tabbit in the side panel.** Tabbit can sit in the browser's side panel,
+  beside the page you're on, and stay open while you switch tabs. Choose it
+  under *Settings → Toolbar button*, or right-click the Tabbit icon and pick
+  *Open side panel* (or press Alt+Shift+K; in a browser without a side
+  panel the shortcut opens the popup). Works in Chrome 116+ and Brave. It shows every group at once,
+  either as rows of tab icons (hover one for its title; **+N** drops down the
+  rest when a group has too many) or as a compact tree you open group by
+  group, and it updates by itself when a group changes elsewhere. Search in
+  its header finds any saved tab. Nothing in it animates: changes show at
+  once, and a tab you click glows in its group's colour (or, in the tree,
+  says *Opened*) for a moment, then fades. Switching the toolbar button back to the popup
+  closes an open side panel. Not in Opera GX, which has no side panel for
+  extensions; there the icon keeps opening the popup.
+- **Drag a tab out of the popup to remove it.** Every tab tile in the popup
+  (board rows and the switcher) can be dragged; while one is, a *Drop here to
+  remove* bar slides up from the bottom edge and turns red when you are over
+  it. Dropping removes the tab and offers *Undo* in a toast for six seconds.
+- **Opening a tab answers back.** Clicking a tab tile presses it in, sweeps a
+  wash in the group's colour across it, and swaps its meta line for *↗ Opened*
+  for a moment. The tab still opens in the background, so you can open several
+  in a row. With reduced motion only the *Opened* tag shows.
+- **Follow navigation is one click away.** An unfolded popup row has a
+  *Follow* / *Following* toggle in its button bar, the folded hover tray and
+  the switcher carry it as an icon, and the detail page shows it as a chip
+  beside the summary line. Each saves the moment it's clicked, with *Undo* in a
+  toast; turning it on says it starts with the next tab you open from the
+  group. Before, it was settable only when creating a group or behind the
+  detail page's settings panel and its *Save changes*.
+
+### Removed
+- **The popup's *Open all tabs* icon.** It's gone from the folded rows' hover
+  tray and the switcher's header. An unfolded row's *Open all* button and the
+  **O** key still open a whole group, as does the detail page's *Open all*.
+- **The popup's *Continue* button.** The tabs sit right above it, so picking
+  one is quicker than a button that picks for you. Collections keep *Resume*
+  and *Random*, and the detail page keeps its own *Continue*.
+- **The popup's *Save window* button.** The header now carries **New group**
+  instead, which opens the create form with nothing ticked, in either layout —
+  before, the board's only way to start a group was to take the whole window.
+  *Select all* in the form still saves a window in one go, and the detail
+  page keeps its own *Save this window*. The two-click confirm that guarded
+  the preselected window went with it: every selection is now hand-picked,
+  and the button already says how many tabs it will close.
+- **The switcher's trailing + chip.** The header's *New group* does the
+  same job in both layouts, so the chip row is back to holding only groups.
+- **The keyboard hint under the board.** The keys themselves (↑↓ / j k, → ←,
+  A, O) still work; the line spelling them out is gone.
+
+### Changed
+- **The browser harness is served by `test/serve.py`**, which sends
+  `Cache-Control: no-store`. Under `python -m http.server` Chrome kept running
+  cached copies of `popup.js` / `modal.js` against freshly edited flows, which
+  crashed the run on elements that didn't exist yet. A flow that throws is now
+  reported as `FAIL` instead of leaving the page on *ready*, and the board's
+  progress-segment check looks at its own column, so the modal flows pass on a
+  narrow window too.
+- **Toasts moved to the top, and can be closed.** In the popup and the detail
+  page the toast (*Tab removed*, *Undo* and friends) now drops in over the
+  header instead of sitting on top of the tabs at the bottom. It has an ×, and
+  Escape closes it too; closing early keeps the change, same as letting it run
+  out.
+- **The detail page's follow switch saves on its own.** The one in the settings
+  panel now writes immediately and stays in step with the header chip, and
+  *Save changes* no longer touches following — so saving other fields can't
+  quietly undo a toggle. The summary line drops "Follows navigation"; the chip
+  says it.
+- **Departures: a new look built around deadlines.** Warm black surfaces, an
+  amber accent, and dot-matrix countdowns (Doto, self-hosted). Every group now
+  has a departure status — *Delayed*, *Boarding* (under a day left), *On
+  time*, *Departed* (every tab done) or *No deadline* — shown as a flap and
+  countdown in the group header, on each board column, and on each popup
+  card. Countdowns on the detail page tick live, so a deadline passing while
+  you watch flips to Delayed without a reload.
+- **Countdowns flip into place when a page opens.** On first load the
+  group header, board columns, rail and popup countdowns spin through their
+  digits and land left to right, like a departure board settling. Only the
+  first load does this — later repaints swap quietly — and it is skipped
+  entirely when the system asks for reduced motion.
+- **The popup is a departures board.** The list layout now shows one row per
+  group: *Departures* (soonest first, finished ones last) with a dot-matrix
+  countdown and status, then *Collections* with how long since you last
+  visited (*Idle* after 30 days). Each row says what is next and unfolds in
+  place to its tabs plus *Open all* and *+ This tab*. Folded,
+  a row's actions (add current tab, pin, archive, open all, expand view)
+  float in on hover or focus; unfolded, pin, archive and expand view sit at
+  the end of its button bar instead, so no action is offered twice. Pick **comfortable** or **compact** rows from the view menu, and
+  drive it from the keyboard: ↑↓ or j/k to move, → / ← to unfold and fold,
+  A to add the current tab, O to open everything. The header gets an amber
+  dot-matrix mark, a live clock, and *New group* as the primary button;
+  countdowns keep ticking while the popup is open. New toolbar icons to match.
+- **The group page reads like a departure board.** The header puts a
+  board-size countdown and status on the right, with the exact departure
+  ("Departs Sat 3 Oct, 08:00") above it. Progress — in the header and on each
+  board column — is one segment per tab in the group's colour. The tab list
+  gains a *timetable* density, now the default: numbered rows with when each
+  tab was saved and whether it is *Next*, *Queued* or *Done*. Thumbnails,
+  compact and minimal are still one click round the density toggle.
+- **The rail splits Departures from Collections.** Groups with a deadline are
+  listed soonest first with a compact countdown; groups without one follow
+  under *Collections*.
+- **One type scale.** Every font size comes from eight tokens instead of
+  twelve ad-hoc sizes.
+- The `yellow` group colour now renders cyan, so it can't be mistaken for the
+  amber "boarding" status.
+
+### Fixed
+- The two cards on the settings page no longer sit edge to edge.
+
+### Added
+- **Collections: groups without a deadline get their own clock.** Instead of
+  a countdown, the header counts since your last visit (*Standby*, or *Idle*
+  after 30 days). Each tab says where you left off — the chapter or episode
+  from the page a followed tab moved on to, how far down the page you
+  scrolled, or the first line of your note — and when you last went. *Resume*
+  picks up the tab you were last in; *Open a random one* dips in anywhere.
+  Bookmark collections get a *Rediscover* shelf of tabs you haven't opened in
+  a month. New sorts: *Last visited* and *Longest unvisited*. The rail and
+  popup show each collection's last visit, and popup rows offer *Resume* and
+  *Random*.
 - **Faster tab removal on the detail page.** Two ways besides the drawer's
   Remove button, both with the same undo toast:
   - **Delete / Backspace** removes the selected tab. Ignored while typing in a

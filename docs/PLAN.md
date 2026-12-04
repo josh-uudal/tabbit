@@ -13,30 +13,71 @@ Target: **Manifest V3**. Current version: **0.5.0**.
 
 ---
 
-## Design system (locked)
+## Design system (Departures, 2026-10-02)
+
+Chosen from the redesign canvas; rationale and the status rules are in
+[the Departures spec](superpowers/specs/2026-10-02-departures-design.md).
 
 | Decision | Value |
 |---|---|
-| Personality | Sleek & technical (developer-tool feel) |
-| Accent color | Indigo `#6366F1` (white text sits on top of it) |
+| Personality | Departure board — time is the identity |
+| Accent color | Amber `#FFB000`, dark text (`#1A1200`) on it. Actions and "boarding" only |
 | UI font | Geist |
 | Data font | Geist Mono — used for all numbers, dates, URLs, cache sizes |
-| Surfaces | Near-black, layered: base `#0D0D0D` → surface `#161618` → card `#1E1E22` |
-| Corners | Soft rounded (large radius on outer containers) |
+| Display font | Doto (dot matrix, self-hosted) — countdowns and status flaps only |
+| Surfaces | Warm black, layered: base `#0B0A08` → surface `#15130F` → card `#1C1915` |
+| Corners | Tight: 4 / 6 / 8 / 10 px |
 | Borders | Hairline (0.5px), subtle dividers rather than heavy boxes |
+| Type scale | 10 / 11 / 12 / 13 / 14 / 16 / 20 / 26 px, as `--text-*` tokens only |
+| Status | Delayed / Boarding / On time / Departed / No deadline, from `lib/departures.js` |
 | Spacing | Roomy & breathable |
 | Icons | Thin line-style |
 | Native controls | `color-scheme: dark` so the scrollbar and date picker render dark |
-| Checkbox | Custom rounded square (`input[type=checkbox].check`) — accent fill + white check on done; lives in `tokens.css` |
+| Checkbox | Custom rounded square (`input[type=checkbox].check`) — accent fill + dark check on done; lives in `tokens.css` |
 
 All color tokens live in `config/tokens.css` and `config/constants.js`.
 
 ### Tab group colors
 
-Six colors used as visual labels: `blue #3B82F6` · `red #EF4444` ·
-`yellow #F59E0B` · `green #10B981` · `pink #EC4899` · `purple #8B5CF6`.
-(Indigo is reserved for the UI accent. Group-purple is a warmer, distinct
-hue and is offered as a label.)
+Six colors used as visual labels: `blue #5B9BFF` · `red #E5484D` ·
+`yellow #2FC1D3` · `green #59C96B` · `pink #F06BA8` · `purple #A78BFA`.
+The `yellow` key renders cyan: amber is the accent, and a yellow label beside
+an amber "boarding" flap would read as the same thing. The key is unchanged so
+saved groups keep their colour without a migration.
+
+### Departure status
+
+Every group has one status, computed only in `lib/departures.js`:
+**Delayed** (deadline passed), **Boarding** (under 24 h left), **On time**,
+**Departed** (has a deadline and every tab is done), or **No deadline**. The
+group header shows it on the right as a flap plus board-size split-flap
+countdown tiles, with the exact departure ("Departs Sat 3 Oct, 08:00") above
+them; the rail
+splits *Departures* (soonest first, with a compact countdown) from
+*Collections* (no deadline); board columns and popup cards carry it too. The
+detail page re-ticks every countdown once a second. Progress, in the header
+and on each board column, is one segment per tab (a continuous bar past 24
+tabs), filled in the group's own colour.
+
+### Collections
+
+A group with no deadline is a **collection**: something you come back to
+rather than finish by a date. `lib/collections.js` decides everything about
+one. Its header swaps the departure board for a **last-visit** board (tiles
+counting since the group was last opened, a *New* / *Standby* / *Idle* flap —
+idle after 30 days) and says what kind it is ("8 tabs · follows navigation" or
+"· bookmarks"). Each tab shows **where you left off**, first that applies: a
+chapter-style marker or the new words in the page title it followed to
+("Ch. 1128", "Ep. 812", "#3012"), how far down the page you scrolled ("42%
+read"), or the first line of your note. In the timetable a collection's
+columns are *Last visit* and *Reading / Saved / Idle / Finished*; *Last
+visited* and *Longest unvisited* sorts work for any group. A following
+collection offers **Resume** (the unfinished tab you were last in); every
+collection offers **Open a random one** (never the one you just opened, unless
+it is the only one). A **bookmark** collection (not following) also gets a
+**Rediscover** shelf: up to three unfinished tabs not opened — or, never
+opened, not saved — in 30+ days, with *Shuffle*. The rail and popup rows show
+the last visit and tick it live; popup rows offer *Resume* and *Random*.
 
 ---
 
@@ -75,12 +116,15 @@ from the group. It's a **3-column layout**:
     preview cache on every action.
 - **Middle** — the tab list. A toolbar holds the **search/filter** box beside the
   **group controls** (pin, mark-all-done, sort); the column header carries a
-  **density** toggle (thumbnails → compact → minimal), an optional **two-column**
+  **density** toggle (timetable → thumbnails → compact → minimal), an optional **two-column**
   layout toggle, and a **+ add-tab** row. The list splits into collapsible
   **In progress** / **Done** sections. Each card: preview/favicon, title, host,
   *saved / last-opened* metadata, note marker, done checkbox,
   **open-in-new-tab** shortcut, and a drag grip (drag **or** ↑/↓ to reorder,
-  in-progress + manual order only). Duplicate URLs surface a **merge** banner
+  in-progress + manual order only). The default **timetable** density lays
+  each card out as a departures row — No. / tab / saved / status (*Next*,
+  *Queued*, *Done*) under one set of column heads; a narrow list drops No. and
+  Saved so titles stay readable. Duplicate URLs surface a **merge** banner
   (undoable). Hovering a card previews it on the right; clicking locks it.
 - **Right** — the selected (or hovered) tab's detail: big preview, clickable
   (scheme-checked) URL, **auto-resizing note**, meta, and labelled **Open /
@@ -149,13 +193,21 @@ save storage; the UI then falls back to favicon + title everywhere. A
   (`exportData` / `importData`); preview blobs are excluded and regenerate on
   next visit. Import merges by id (imported wins) unless `replace` is set. The
   buttons live in the **options page**.
-- **Popup views** — a **list** layout and a **switcher** layout (group chips +
-  preview-tile grid), toggled in the header and remembered in `localStorage`.
-  **Switcher is the default.** Both layouts honor a **preview density** setting
-  (thumbnails → compact → minimal, cycled from the header). Completed tabs
-  collapse into a **Done** dropdown. The switcher panel can **add the current
-  browser tab**, create a new group (trailing **+** chip), and **pin / archive**
-  the selected group.
+- **Popup views** — a **board** layout and a **switcher** layout (group chips +
+  preview-tile grid), chosen in the header's view menu and saved in settings.
+  The **board** is a departures board: one row per group, *Departures*
+  (groups with a deadline — soonest first, departed last) then *Collections*
+  (no deadline — time since the last visit, *Idle* past 30 days). Rows come in
+  **comfortable** (countdown over status, name over "Next: …") or **compact**
+  (one line) density. A row unfolds in place to its tabs plus *Open all /
+  + This tab* (there is no *Continue* — the tabs are right there); every group action (add current tab, pin, archive,
+  open all, expand view) floats in on hover or focus, in the same order as the
+  switcher. Keyboard: ↑↓ or j/k move, → / ← fold, A adds the current tab, O
+  opens all. Both layouts honor the **tab density** setting (thumbnails →
+  compact → minimal) for the tabs they show. Completed tabs collapse into a
+  **Done** dropdown. The header carries the amber mark, a live clock, and
+  *New group* as the primary action (it opens the create form; *Select all*
+  there takes the whole window).
 
 ### 7. Settings & the options page
 
@@ -180,12 +232,13 @@ Settings {
   defaultMode: "consistency" | "procrastinator" | "quick"
   defaultReminderCount: number
   popupLayout: "list" | "switcher"                    // popup layout
+  popupRowStyle: "comfortable" | "compact"            // popup board row density
   previewStyle: "thumb" | "compact" | "minimal"       // popup tab density
   detailView: "list" | "board"                        // detail page: one group, or the board
   boardGroupIds: string[]                             // board columns, in order
   boardCollapsedIds: string[]                         // board columns folded to a spine
   capturePreviews: boolean                            // screenshot tabs as you browse
-  modalTabStyle: "thumb" | "compact" | "minimal"      // detail-page tab-list density
+  modalTabStyle: "timetable" | "thumb" | "compact" | "minimal" // detail-page tab-list density
   boardRowStyle: "comfortable" | "compact" | "minimal" // board column row density
 }
 
@@ -223,6 +276,7 @@ SavedTab {
   originalTitle: string | null     // the title that went with originalUrl
   syncedAt: number | null          // epoch ms url was last rewritten by following
   scrollY: number                  // px down the page, restored on reopen
+  scrollPct: number | null         // the same as 0–100, for "42% read"; null until reported
 }
 ```
 
@@ -248,7 +302,10 @@ groups, never in what you may do to one — both action rows come from a single
 builder in a fixed order, so the archive button does not move when you switch
 view. Where they differ is weight: the switcher shows one group and can afford
 buttons on show and a labelled **Expand view**, while a list card repeats per
-group, so its actions are hover furniture and its expand is icon-only. The one
+group, so its actions are hover furniture and its expand is icon-only — until
+a row is unfolded, when pin, archive and expand move to the end of its button
+bar (add-tab and follow are already buttons there) and the tray goes. Open
+all is only on that bar (and the O key), never in the tray. The one
 real exception is the collapse caret, which is list-only because the switcher's
 chip row already collapses every group but the selected one.
 
@@ -343,7 +400,7 @@ tabbit/
 ├── popup/
 │   ├── popup.html
 │   ├── popup.css
-│   └── popup.js             List + switcher views, create form, preview density
+│   └── popup.js             Board + switcher views, create form, densities
 ├── modal/
 │   ├── modal.html
 │   ├── modal.css
@@ -354,6 +411,7 @@ tabbit/
 │   └── options.js           Settings: capture toggle, clear cache, density, backup
 ├── test/
 │   ├── harness.html         Mounts a real surface against a fake chrome.*
+│   ├── serve.py             Serves the repo for the harness, caching off
 │   ├── mock-chrome.js       The fake extension API (storage, tabs, messaging)
 │   ├── flows.popup.js       Browser assertions for the popup
 │   ├── flows.modal.js       Browser assertions for the detail page
@@ -429,10 +487,12 @@ calls that would touch the browser are recorded on `chrome._log` instead of
 happening. Assertions live in `test/flows.popup.js` and `test/flows.modal.js`.
 
 It needs to be served rather than opened from disk, because ES modules and
-`fetch` both refuse `file://`:
+`fetch` both refuse `file://`. Use the repo's own server, which sends
+`Cache-Control: no-store` — `python -m http.server` doesn't, and Chrome then
+runs a cached `popup.js` / `modal.js` against freshly edited flows:
 
 ```
-python -m http.server 8777
+python test/serve.py 8777
 ```
 
 Then open `http://127.0.0.1:8777/test/harness.html?surface=popup&run=1`

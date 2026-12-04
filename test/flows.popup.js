@@ -24,12 +24,215 @@ export async function run(chrome) {
   };
 
   // --- boot ------------------------------------------------------------------
-  T("seeded groups render", document.querySelectorAll("#groups > *").length, 2);
+  for (let i = 0; i < 80 && document.querySelector("[data-flipping]"); i++) await wait(50);
+  T("countdowns flip in when the popup opens",
+    document.querySelector("#groups .dep-row .dep-short")?.dataset.flipped, "1");
+  T("the popup is still the popup", document.body.dataset.surface, "popup");
+  // --- header ------------------------------------------------------------------------
+  T("the brand mark is set in the display face",
+    getComputedStyle(document.querySelector(".brand-mark")).fontFamily.startsWith("Doto"), true);
+  T("the clock reads the time", /^\d\d:\d\d$/.test($("clock").textContent), true);
+  T("new group is the primary action", getComputedStyle($("new-group-btn")).backgroundColor, "rgb(255, 176, 0)");
+  T("there is no save-window button any more", $("save-window-btn"), null);
+  T("the active tag filter is not amber — amber means act or boarding",
+    getComputedStyle(document.querySelector(".filter-chip.is-active")).backgroundColor, "rgb(38, 34, 28)");
+
+  // --- the board ---------------------------------------------------------------
+  const rows = () => [...document.querySelectorAll("#groups .dep-row")];
+  const rowOf = (id) => document.querySelector(`#groups .dep-row[data-group-id="${id}"]`);
+  // Opening a tab here really opens one in the fake browser; close what the
+  // board opened, so the create flows below still see six open tabs.
+  const closeOpened = async () => {
+    const opened = (await chrome.tabs.query({})).filter((t) => t.id >= 1000);
+    if (opened.length) await chrome.tabs.remove(opened.map((t) => t.id));
+  };
+  T("seeded groups render as board rows", rows().length, 2);
+  T("the board splits departures from collections",
+    [...document.querySelectorAll("#groups .board-head-title")].map((h) => h.textContent),
+    ["Departures", "Collections"]);
+  T("a departure counts down", rowOf("g-alpha").querySelector(".dep-row-clock").textContent, "3d");
+  T("with its status under the clock", rowOf("g-alpha").querySelector(".dep-row-status").textContent, "On time");
+  T("and says what is next", rowOf("g-alpha").querySelector(".row-next").textContent, "Next: Chapter one");
+  T("a collection shows its last visit instead", rowOf("g-beta").querySelector(".dep-row-clock").textContent, "new");
+  T("and carries no departure status", rowOf("g-beta").querySelector(".dep-flap"), null);
+  T("an empty group says so", rowOf("g-beta").querySelector(".row-next").textContent, "No tabs yet");
+  T("rows start folded", rowOf("g-alpha").querySelector(".row-toggle").getAttribute("aria-expanded"), "false");
+
+  rowOf("g-alpha").querySelector(".row-toggle").click();
+  await wait(300);
+  T("a row unfolds in place", rowOf("g-alpha").querySelector(".row-toggle").getAttribute("aria-expanded"), "true");
+  T("to its tabs", rowOf("g-alpha").querySelectorAll(".dep-row-body .sw-tile").length >= 1, true);
+  T("with open all, add-this-tab and follow, and no continue",
+    [...rowOf("g-alpha").querySelectorAll(".dep-row-bar .row-btn")].map((b) => b.textContent),
+    ["Open all", "+ This tab", "Follow"]);
+  // Unfolded, the row's other actions join the bar, so each one shows once.
+  const iconLabels = (id) => [...rowOf(id).querySelectorAll(".dep-row-bar .row-icons button")]
+    .map((b) => b.getAttribute("aria-label").replace(/^Unpin$/, "Pin"));
+  T("an unfolded row has no hover tray", rowOf("g-alpha").querySelector(".group-actions"), null);
+  T("its other actions end the button bar", iconLabels("g-alpha"), ["Pin", "Archive group", "Expand view"]);
+  T("nothing is offered twice",
+    rowOf("g-alpha").querySelectorAll('[aria-label="Open all tabs"], [aria-label="Add current tab to this group"]').length, 0);
+  const barRect = rowOf("g-alpha").querySelector(".dep-row-bar").getBoundingClientRect();
+  const iconsRect = rowOf("g-alpha").querySelector(".row-icons").getBoundingClientRect();
+  T("pushed to the bar's right edge, on the same line",
+    [iconsRect.width > 0, Math.abs(iconsRect.right - barRect.right) <= 1, iconsRect.bottom <= barRect.bottom], [true, true, true]);
+
+  // --- follow navigation, one click from the row ---------------------------------
+  const followPill = (id) => rowOf(id).querySelector(".dep-row-bar .row-follow");
+  const alphaFollows = async () =>
+    (await chrome.storage.local.get("groups")).groups.find((g) => g.id === "g-alpha").followNavigation;
+  T("an unfolded row offers follow as a labelled toggle",
+    [followPill("g-alpha")?.textContent, followPill("g-alpha")?.getAttribute("aria-pressed")], ["Follow", "false"]);
+  T("and not twice — the bar's icons leave it out",
+    rowOf("g-alpha").querySelectorAll('.row-icons [data-action="follow"]').length, 0);
+  followPill("g-alpha").click();
+  await wait(400);
+  T("one click turns following on in storage", await alphaFollows(), true);
+  T("the pill says so",
+    [followPill("g-alpha").textContent, followPill("g-alpha").getAttribute("aria-pressed")], ["Following", "true"]);
+  T("a toast says when it starts, with Undo",
+    [$("p-toast").textContent.includes("next time"), !!$("p-toast").querySelector(".toast-action")], [true, true]);
+  $("p-toast").querySelector(".toast-action").click();
+  await wait(400);
+  T("undo turns it back off", await alphaFollows(), false);
+  T("and the pill goes with it", followPill("g-alpha").textContent, "Follow");
+  const esc = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  followPill("g-alpha").click();
+  await wait(400);
+  $("p-toast").querySelector(".toast-close").click();
+  T("the toast's close button hides it at once", $("p-toast").hidden, true);
+  T("and keeps the change", await alphaFollows(), true);
+  followPill("g-alpha").click();
+  await wait(400);
+  esc();
+  T("Escape dismisses it too", [$("p-toast").hidden, await alphaFollows()], [true, false]);
+  // --- clicking a tab: it opens, and the tile says so ----------------------------
+  const tileOf = (gid, tid) => rowOf(gid).querySelector(`.sw-tile[data-tab-id="${tid}"]`);
+  chrome._log.length = 0;
+  tileOf("g-alpha", "t1").click();
+  T("the tile reacts at once", tileOf("g-alpha", "t1").classList.contains("is-opened"), true);
+  await wait(300);
+  T("clicking a tile opens that tab",
+    chrome._log.filter((e) => e.api === "tabs.create").map((e) => e.url), ["https://example.com/one"]);
+  T("and the repaint keeps the confirmation", tileOf("g-alpha", "t1").classList.contains("is-opened"), true);
+  T("the meta line reads Opened",
+    getComputedStyle(tileOf("g-alpha", "t1").querySelector(".meta-opened")).display !== "none" &&
+    getComputedStyle(tileOf("g-alpha", "t1").querySelector(".meta-text")).display === "none", true);
+  T("in the group's colour", tileOf("g-alpha", "t1").style.getPropertyValue("--group-color") !== "", true);
+  await wait(1500);
+  T("then it settles", tileOf("g-alpha", "t1").classList.contains("is-opened"), false);
+  await closeOpened();
+
+  // --- drag a tile onto the bar to remove it ---------------------------------------
+  T("the remove bar is hidden until a drag", $("p-trash").hidden, true);
+  const dt = new DataTransfer();
+  tileOf("g-alpha", "t1").dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+  T("tiles are draggable", tileOf("g-alpha", "t1").draggable, true);
+  T("a drag shows the remove bar", $("p-trash").hidden, false);
+  T("fixed to the popup's bottom edge",
+    [getComputedStyle($("p-trash")).position, getComputedStyle($("p-trash")).bottom], ["fixed", "0px"]);
+  $("p-trash").dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  T("hovering it turns it red", $("p-trash").classList.contains("is-drop-target"), true);
+  $("p-trash").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  await wait(400);
+  const alphaTabs = async () => (await chrome.storage.local.get("groups")).groups.find((g) => g.id === "g-alpha").tabs.map((t) => t.id);
+  T("dropping removes the tab", await alphaTabs(), ["t2"]);
+  T("the board repaints without it", tileOf("g-alpha", "t1"), null);
+  T("the bar goes away", $("p-trash").hidden, true);
+  T("a toast says so, with Undo", [$("p-toast").hidden, $("p-toast").textContent], [false, "Tab removedUndo"]);
+  T("up top, over the header — not covering the tabs", $("p-toast").getBoundingClientRect().top < 40, true);
+  T("with a way to close it", !!$("p-toast").querySelector('.toast-close[aria-label="Dismiss"]'), true);
+  $("p-toast").querySelector(".toast-action").click();
+  await wait(400);
+  T("undo puts it back where it was", await alphaTabs(), ["t1", "t2"]);
+  T("and the toast clears", $("p-toast").hidden, true);
+  // A drag that ends anywhere else removes nothing.
+  const dt2 = new DataTransfer();
+  tileOf("g-alpha", "t1").dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt2 }));
+  tileOf("g-alpha", "t1").dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt2 }));
+  T("letting go elsewhere hides the bar and keeps the tab", [$("p-trash").hidden, await alphaTabs()], [true, ["t1", "t2"]]);
+  rowOf("g-alpha").querySelector(".row-toggle").click();
+  await wait(300);
+  T("and folds back", rowOf("g-alpha").querySelector(".row-toggle").getAttribute("aria-expanded"), "false");
+  T("folded, the hover tray is back with all five", rowOf("g-alpha").querySelectorAll(".group-actions button").length, 5);
+  T("and none of them is open-all — that lives on the unfolded row and the O key",
+    rowOf("g-alpha").querySelectorAll('.group-actions [aria-label="Open all tabs"]').length, 0);
+  const trayFollow = (id) => rowOf(id).querySelector('.group-actions [data-action="follow"]');
+  T("its follow icon shows whether the group follows",
+    [trayFollow("g-alpha").getAttribute("aria-pressed"), trayFollow("g-beta").getAttribute("aria-pressed")], ["false", "true"]);
+  T("and lights up when it does",
+    [trayFollow("g-alpha").classList.contains("is-active"), trayFollow("g-beta").classList.contains("is-active")], [false, true]);
+  T("and the bar's icons are gone with the body", rowOf("g-alpha").querySelector(".row-icons"), null);
+
+  // --- collections: a visit that ticks, resume, and a random pick ------------------
+  const betaClock = () => rowOf("g-beta").querySelector(".dep-row-clock");
+  T("a collection row's clock ticks as a visit", [betaClock().dataset.visitAs, betaClock().dataset.depAs], ["short", undefined]);
+  const barLabels = (id) => [...rowOf(id).querySelectorAll(".dep-row-bar .row-btn")].map((b) => b.textContent);
+  rowOf("g-beta").querySelector(".row-toggle").click();
+  await wait(300);
+  T("an empty collection has nothing to pick from", barLabels("g-beta"), ["Open all", "+ This tab", "Following"]);
+  [...rowOf("g-beta").querySelectorAll(".dep-row-bar .row-btn")].find((b) => b.textContent === "+ This tab").click();
+  await wait(400);
+  T("a following collection resumes, and offers a random one", barLabels("g-beta"), ["Resume", "Random", "Open all", "+ This tab", "Following"]);
+  T("resume is the main action", rowOf("g-beta").querySelector(".row-btn-primary")?.textContent, "Resume");
+  T("and the row names what it resumes", rowOf("g-beta").querySelector(".row-next").textContent.startsWith("Resume: "), true);
+  const idleProbe = document.createElement("span");
+  idleProbe.className = "dep-row-clock dep-visit";
+  idleProbe.dataset.kind = "idle";
+  rowOf("g-beta").querySelector(".dep-row-time").appendChild(idleProbe);
+  T("idle is the same colour as on the group page", getComputedStyle(idleProbe).color, "rgb(201, 164, 92)");
+  idleProbe.remove();
+  chrome._log.length = 0;
+  rowOf("g-beta").querySelector(".row-random").click();
+  await wait(300);
+  T("random opens a tab from the collection", chrome._log.filter((e) => e.api === "tabs.create").length, 1);
+  await closeOpened();
+  rowOf("g-beta").querySelector(".row-toggle").click();
+  await wait(300);
+
+  // --- compact rows ----------------------------------------------------------------
+  T("the view button names the board", $("view-btn-label").textContent, "Board · Comfortable rows");
+  document.querySelector(".view-opt[data-rows='compact']").click();
+  await wait(300);
+  T("compact rows are one line",
+    document.querySelector("#groups .dep-row-head").getBoundingClientRect().height <= 34, true);
+  T("and drop the next-tab line", getComputedStyle(document.querySelector("#groups .row-next")).display, "none");
+  T("status moves into its own column",
+    getComputedStyle(document.querySelector("#groups .board-head-status")).display !== "none", true);
+  T("the choice is saved", (await chrome.storage.local.get("settings")).settings.popupRowStyle, "compact");
+  T("and named on the button", $("view-btn-label").textContent, "Board · Compact rows");
+  document.querySelector(".view-opt[data-rows='comfortable']").click();
+  await wait(300);
+  T("comfortable comes back", $("view-btn-label").textContent, "Board · Comfortable rows");
+
+  // --- keyboard ---------------------------------------------------------------------
+  const toggles = () => [...document.querySelectorAll("#groups .row-toggle")];
+  const key = (el, k) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+  toggles()[0].focus();
+  key(toggles()[0], "ArrowDown");
+  T("down moves to the next row", document.activeElement === toggles()[1], true);
+  key(toggles()[1], "k");
+  T("k moves back up", document.activeElement === toggles()[0], true);
+  key(toggles()[0], "ArrowRight");
+  await wait(300);
+  T("right unfolds the row", toggles()[0].getAttribute("aria-expanded"), "true");
+  T("and focus stays on it", document.activeElement === toggles()[0], true);
+  key(toggles()[0], "ArrowLeft");
+  await wait(300);
+  T("left folds it again", toggles()[0].getAttribute("aria-expanded"), "false");
+  chrome._log.length = 0;
+  key(toggles()[0], "o");
+  await wait(300);
+  T("o opens the whole group", chrome._log.filter((e) => e.api === "tabs.create").length, 2);
+  await closeOpened();
+  T("the keys are not spelled out under the board", $("board-keys"), null);
 
   // --- reminder stepper (replaces the native number input) --------------------
-  $("save-window-btn").click();
+  $("new-group-btn").click();
   await wait(200);
   T("create view opens", $("view-create").hidden, false);
+  T("it opens with nothing ticked — you pick the tabs", document.querySelectorAll("#f-tabs input:checked").length, 0);
+  T("and no name filled in", $("f-name").value, "");
   T("stepper is mounted", !!$("f-count-stepper"), true);
   T("count field is no longer a native number input", $("f-count").type, "text");
   T("count field is read-only, so it can only move by the buttons", $("f-count").readOnly, true);
@@ -60,9 +263,15 @@ export async function run(chrome) {
 
   // --- the create flow carries both settings through to storage ---------------
   chrome._log.length = 0;
-  $("save-window-btn").click();
+  $("new-group-btn").click();
   await wait(200);
-  T("save-window preselects every open tab", document.querySelectorAll("#f-tabs input:checked").length, 6);
+  $("f-tabs-all").click();
+  T("select all ticks every open tab", document.querySelectorAll("#f-tabs input:checked").length, 6);
+  T("and the button says what saving will close", $("create-btn").textContent, "Save & close 6 tabs");
+  const popupSwatches = [...document.querySelectorAll("#f-colors .swatch")];
+  T("the create form names the cyan swatch cyan",
+    popupSwatches.map((b) => b.getAttribute("aria-label")).includes("Cyan group color"), true);
+  T("and its tooltip agrees", popupSwatches.map((b) => b.title).includes("Cyan"), true);
 
   // --- local files are saveable; browser-internal pages still are not ---------
   const rowText = [...document.querySelectorAll("#f-tabs .tab-row")].map((li) => li.textContent);
@@ -76,13 +285,6 @@ export async function run(chrome) {
   T("count dialled to 7", $("f-count").value, "7");
   // Object.values(MODES) order: procrastinator, consistency, quick.
   document.querySelectorAll("#f-mode .toggle-opt")[2].click();
-
-  // A selection the user never assembled has to be confirmed before it closes
-  // five tabs, so the first click arms the button rather than saving.
-  $("create-btn").click();
-  await wait(150);
-  T("first click on a preselected window arms", $("create-btn").classList.contains("is-armed"), true);
-  T("and saves nothing yet", chrome._log.filter((e) => e.api === "tabs.remove").length, 0);
 
   $("create-btn").click();
   await wait(400);
@@ -115,10 +317,12 @@ export async function run(chrome) {
   document.querySelector(".view-opt[data-layout='switcher']").click();
   await wait(300);
   const swActions = labels(document.querySelector(".sw-head-actions"));
+  T("the switcher's chip row holds only groups — New group lives in the header",
+    document.querySelectorAll("#sw-chips .sw-chip-add").length, 0);
 
   T("both layouts offer the same group actions, in the same order", listActions, swActions);
   T("and that set is the full one", listActions,
-    ["Add current tab to this group", "Pin", "Archive group", "Open all tabs", "Expand view"]);
+    ["Add current tab to this group", "Pin", "Follow navigation", "Archive group", "Expand view"]);
 
   // --- the list card's actions are quiet until you reach for them -------------
   document.querySelector(".view-opt[data-layout='list']").click();
@@ -129,8 +333,8 @@ export async function run(chrome) {
   T("and cannot be clicked while hidden", getComputedStyle(tray).pointerEvents, "none");
   T("they reserve their width while hidden, so revealing shifts nothing",
     tray.getBoundingClientRect().width > 0, true);
-  T("the caret stays outside the tray — it is not hover furniture",
-    !!card.querySelector(".group-right > .caret"), true);
+  T("the fold toggle stays outside the tray — it is not hover furniture",
+    !!card.querySelector(".dep-row-head > .row-toggle") && !card.querySelector(".group-actions .row-toggle"), true);
 
   // :hover needs a real pointer and :focus-within needs a focused window, and a
   // headless run has neither — so the reveal is checked as a rule rather than
@@ -145,13 +349,15 @@ export async function run(chrome) {
 
   // --- no deadline means nothing to remind about ------------------------------
   chrome._log.length = 0;
-  $("save-window-btn").click();
+  await chrome.tabs.create({ url: "https://example.com/later" });
+  $("new-group-btn").click();
   await wait(200);
   $("f-name").value = "No deadline";
-  $("create-btn").click();
-  await wait(120);
+  $("f-tabs-all").click();
   $("create-btn").click();
   await wait(400);
+  T("a group without a deadline still saves",
+    (await chrome.storage.local.get("groups")).groups.some((g) => g.name === "No deadline"), true);
   T("a group without a deadline schedules no reminders",
     chrome._log.some((e) => e.api === "runtime.sendMessage" && e.msg.type === "SCHEDULE_REMINDERS"), false);
 

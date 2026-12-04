@@ -6,18 +6,32 @@
  * @module popup/popup
  */
 
-import { GROUP_COLORS, GROUP_COLOR_HEX, MODES } from "../config/constants.js";
+import { GROUP_COLORS, GROUP_COLOR_HEX, MODES, STORAGE_KEYS } from "../config/constants.js";
 import {
-  getGroups, upsertGroup, getSettings, updateSettings,
+  getGroups, getGroup, upsertGroup, updateGroup, getSettings, updateSettings, nextUndoneTab,
 } from "../lib/storage.js";
 import { createTabGroup, createSavedTab } from "../lib/models.js";
 import {
   getPreview,
   previewKeyForUrl,
   pinPreviews,
+  unpinPreviews,
 } from "../lib/previews.js";
 import { openTrackedTabs } from "../lib/tracking.js";
-import { formatDate, relativeTime, hostOf, escapeHtml, isSaveableUrl } from "../lib/format.js";
+import { relativeTime, hostOf, escapeHtml, isSaveableUrl } from "../lib/format.js";
+import { paintDeparture, paintVisit, refreshDepartures, visitStatus, compareDepartures } from "../lib/departures.js";
+import { resumeTab, pickRandom } from "../lib/collections.js";
+import { renderPanel } from "./panel.js";
+
+/**
+ * Where this page is running. The side panel loads the same page with
+ * `?surface=panel`: it stays open while you browse, so it redraws whenever the
+ * data changes and never closes itself.
+ * @type {"popup"|"panel"}
+ */
+const SURFACE =
+  document.body?.dataset.surface === "panel" || new URLSearchParams(location.search).get("surface") === "panel"
+    ? "panel" : "popup";
 
 /**
  * Transient create-form state, rebuilt each time the form opens.
@@ -34,20 +48,6 @@ const form = {
  * fit it, so the menu never sits flush against the window's bottom edge.
  */
 const POPOVER_GUTTER = 10;
-
-/** How long the "close these tabs" confirm stays armed, in ms. */
-const CONFIRM_WINDOW = 3000;
-
-/**
- * Whether the current form's tab selection was made by "Save window" rather
- * than ticked by hand. Saving closes every selected tab, so a selection the
- * user did not assemble themselves gets a confirm step before it does.
- */
-let windowPreselected = false;
-/** Whether the create button is armed for its confirm click. */
-let createArmed = false;
-/** @type {number|undefined} Timer that disarms the create button. */
-let createArmTimer;
 
 /** @type {import("../lib/models.js").Settings} Loaded once on open. */
 let settings;
@@ -68,27 +68,130 @@ let switcherGroupId = null;
  */
 let viewMode = "list";
 
-/** Ids of groups collapsed in list view, so long lists stay scannable. */
-const collapsedGroups = new Set(
-  JSON.parse(localStorage.getItem("tabbit-collapsed-groups") || "[]")
-);
+/** Board rows unfolded to show their tabs. Cosmetic, so localStorage. */
+const expandedGroups = new Set(JSON.parse(localStorage.getItem("tabbit-expanded-groups") || "[]"));
+/** After a fold or unfold, this row's toggle takes focus back post-render. */
+let focusRowId = null;
+/** The groups on the board right now, by id, for keyboard actions. */
+let boardGroups = new Map();
+
+/** Clocks painted before this moment (performance.now) flip in; see intro(). */
+let introUntil = 0;
+/**
+ * Paint options for a clock: spin it into place while the page is still on
+ * its first load, paint it plainly ever after. Re-renders and the ticker
+ * should swap numbers quietly; only opening the page earns the flip.
+ * @returns {{flip: boolean}} Options for paintDeparture.
+ */
+function intro() {
+  return { flip: performance.now() < introUntil };
+}
 
 /**
  * Entry point: load settings, wire controls, and render.
  * @returns {Promise<void>}
  */
 async function init() {
+  // The popup's first render is the only one that flips its clocks in.
+  introUntil = performance.now() + 1500;
+  document.body.dataset.surface = SURFACE;
   settings = await getSettings();
   form.mode = settings.defaultMode;
-  viewMode = settings.popupLayout === "switcher" ? "switcher" : "list";
+  // The panel has its own layouts, drawn into the list's container; the
+  // popup's Board/Switcher choice must not hide that container.
+  viewMode = SURFACE === "popup" && settings.popupLayout === "switcher" ? "switcher" : "list";
 
   wireStaticControls();
   applyViewMode();
   await renderMain();
+  paintClock();
+  // A popup left open keeps counting: the clock and every countdown on it.
+  setInterval(() => { paintClock(); refreshDepartures(); }, 1000);
+  if (SURFACE === "panel") watchStorage();
+}
+
+/** Pending redraw after a storage change, so a burst of writes paints once. */
+let storageRedraw = null;
+
+/**
+ * Side panel only: redraw when groups or settings change anywhere (the group
+ * page, a reminder, another window), since the panel stays open through it.
+ * @returns {void}
+ */
+function watchStorage() {
+  // A followed tab saves its scroll position every time you pause; the panel
+  // shows nothing of that, so those writes shouldn't redraw it.
+  const shownOf = (groups) => JSON.stringify(groups ?? null,
+    (k, v) => (k === "scrollY" || k === "scrollPct" ? undefined : v));
+  let lastShown = null;
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !(STORAGE_KEYS.GROUPS in changes || STORAGE_KEYS.SETTINGS in changes)) return;
+    if (closesPanel(changes[STORAGE_KEYS.SETTINGS])) { window.close(); return; }
+    if (!(STORAGE_KEYS.SETTINGS in changes)) {
+      const now = shownOf(changes[STORAGE_KEYS.GROUPS].newValue);
+      const before = lastShown ?? shownOf(changes[STORAGE_KEYS.GROUPS].oldValue);
+      lastShown = now;
+      if (now === before) return;
+    }
+    clearTimeout(storageRedraw);
+    storageRedraw = setTimeout(async () => {
+      settings = await getSettings();
+      // Don't redraw the list under the create form; it repaints on the way back.
+      if (!document.getElementById("view-main").hidden) rerender();
+    }, 150);
+  });
+}
+
+/**
+ * Whether a settings change hands the toolbar button back to the popup. The
+ * open panel then closes itself: the button no longer toggles it, so it would
+ * otherwise be left open with nothing in reach to shut it.
+ * @param {{oldValue?: object, newValue?: object}|undefined} change The settings change, if any.
+ * @returns {boolean}
+ */
+function closesPanel(change) {
+  return !!change && change.oldValue?.toolbarAction === "sidepanel" && change.newValue?.toolbarAction !== "sidepanel";
+}
+
+/**
+ * What the side panel's renderers may do, wired to the popup's own actions,
+ * each acting on the group as stored now rather than as last drawn.
+ * @returns {import("./panel.js").PanelContext}
+ */
+function panelContext() {
+  // The panel stays open beside a service worker that writes groups too, so
+  // the group it drew may be stale by the time you click: act on a fresh read.
+  const fresh = async (group, tab) => {
+    const g = await getGroup(group.id);
+    const t = tab && g?.tabs.find((x) => x.id === tab.id);
+    return { g, t };
+  };
+  return {
+    settings,
+    openTab: async (group, tab) => { const { g, t } = await fresh(group, tab); if (t) await openSwitcherTab(g, t); },
+    openGroup: (groupId) => openGroupDetail(groupId),
+    addCurrentTab: async (group) => { const { g } = await fresh(group); if (g) await addCurrentTabToGroup(g); },
+    toggleDone: async (group, tab, done) => { const { g, t } = await fresh(group, tab); if (t) await toggleTabDone(g, t, done); },
+    removeTab: (groupId, tabId) => removeTabFromGroup(groupId, tabId),
+    saveSettings: async (patch) => { settings = await updateSettings(patch); },
+  };
+}
+
+/**
+ * Paint the header clock as local HH:MM — the board's own time, so "17:58
+ * left" has something to be measured against.
+ * @returns {void}
+ */
+function paintClock() {
+  const d = new Date();
+  document.getElementById("clock").textContent =
+    `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
 /** Labels for the header button, so the current view reads without opening it. */
 const DENSITY_LABELS = { thumb: "Thumbnails", compact: "Compact", minimal: "Minimal" };
+/** Labels for the board's row density, as the header button shows them. */
+const ROW_LABELS = { comfortable: "Comfortable rows", compact: "Compact rows" };
 
 /**
  * Reflect layout + density on the View button and the popover's tick marks, and
@@ -102,8 +205,12 @@ function applyViewMode() {
   document.getElementById("view-list").hidden = !list;
   document.getElementById("view-switcher").hidden = list;
 
-  document.getElementById("view-btn-label").textContent =
-    `${list ? "List" : "Switcher"} · ${DENSITY_LABELS[settings.previewStyle] ?? "Compact"}`;
+  document.getElementById("view-btn-label").textContent = list
+    ? `Board · ${ROW_LABELS[settings.popupRowStyle] ?? ROW_LABELS.comfortable}`
+    : `Switcher · ${DENSITY_LABELS[settings.previewStyle] ?? "Compact"}`;
+  document.getElementById("groups").classList.toggle("is-compact-rows", settings.popupRowStyle === "compact");
+  // Row density only means something on the board.
+  document.querySelectorAll("[data-rows], [data-rows-only]").forEach((el) => { el.hidden = !list; });
 
   document.querySelectorAll(".view-opt[data-layout]").forEach((b) => {
     const on = b.dataset.layout === viewMode;
@@ -112,6 +219,11 @@ function applyViewMode() {
   });
   document.querySelectorAll(".view-opt[data-density]").forEach((b) => {
     const on = b.dataset.density === settings.previewStyle;
+    b.classList.toggle("is-active", on);
+    b.setAttribute("aria-checked", String(on));
+  });
+  document.querySelectorAll(".view-opt[data-rows]").forEach((b) => {
+    const on = b.dataset.rows === (settings.popupRowStyle ?? "comfortable");
     b.classList.toggle("is-active", on);
     b.setAttribute("aria-checked", String(on));
   });
@@ -126,6 +238,18 @@ async function setViewMode(mode) {
   if (mode === viewMode) return;
   viewMode = mode;
   settings = await updateSettings({ popupLayout: mode });
+  applyViewMode();
+  await renderMain();
+}
+
+/**
+ * Switch board row density, persist it, and repaint.
+ * @param {"comfortable"|"compact"} style The row density.
+ * @returns {Promise<void>}
+ */
+async function setRowStyle(style) {
+  if (style === settings.popupRowStyle) return;
+  settings = await updateSettings({ popupRowStyle: style });
   applyViewMode();
   await renderMain();
 }
@@ -201,8 +325,8 @@ function sortGroups(groups) {
 }
 
 /**
- * Reopen every tab in a group (the group itself is kept). Triggered from the
- * card's "open all" icon button; the modal has its own open-all flow.
+ * Reopen every tab in a group (the group itself is kept). Triggered from an
+ * unfolded row's Open all button or the O key; the modal has its own flow.
  * @param {import("../lib/models.js").TabGroup} group The group to open.
  * @returns {Promise<void>}
  */
@@ -220,7 +344,7 @@ async function openAllTabs(group) {
  * @returns {void}
  */
 function wireStaticControls() {
-  document.getElementById("save-window-btn").addEventListener("click", () => openCreateView({ preselectAll: true }));
+  document.getElementById("new-group-btn").addEventListener("click", () => openCreateView());
   document.getElementById("empty-new-btn").addEventListener("click", () => openCreateView());
   document.getElementById("back-btn").addEventListener("click", showMainView);
   document.getElementById("cancel-btn").addEventListener("click", showMainView);
@@ -230,6 +354,10 @@ function wireStaticControls() {
   document.getElementById("f-count-inc").addEventListener("click", () => stepCount(1));
 
   document.getElementById("settings-btn").addEventListener("click", () => chrome.runtime.openOptionsPage());
+  document.getElementById("groups").addEventListener("keydown", onBoardKey);
+  wireTrashBar();
+  // Closing the popup is not a reason to leave a removed tab's preview pinned.
+  window.addEventListener("pagehide", flushToastExpire);
 
   document.getElementById("archived-toggle").addEventListener("click", () => {
     archivedExpanded = !archivedExpanded;
@@ -247,9 +375,15 @@ function wireStaticControls() {
   document.querySelectorAll(".view-opt[data-density]").forEach((b) => {
     b.addEventListener("click", () => { setDensity(b.dataset.density); toggleViewPop(false); });
   });
+  document.querySelectorAll(".view-opt[data-rows]").forEach((b) => {
+    b.addEventListener("click", () => { setRowStyle(b.dataset.rows); toggleViewPop(false); });
+  });
   document.addEventListener("click", () => toggleViewPop(false));
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") toggleViewPop(false);
+    if (e.key !== "Escape") return;
+    // The toast first: it's the newest thing on screen and sits over the header.
+    if (dismissToast()) { e.preventDefault(); return; }
+    toggleViewPop(false);
   });
 }
 
@@ -262,7 +396,7 @@ function wireStaticControls() {
  */
 async function openGroupDetail(groupId) {
   await chrome.runtime.sendMessage({ type: "OPEN_GROUP_MODAL", groupId });
-  window.close();
+  if (SURFACE === "popup") window.close();
 }
 
 // ============================================================
@@ -274,28 +408,19 @@ async function openGroupDetail(groupId) {
  * @returns {void}
  */
 function showMainView() {
-  // Leaving the form abandons any pending confirm, so it can't still be armed
-  // when the form is next opened for a different selection.
-  disarmCreate();
-  windowPreselected = false;
   document.getElementById("view-create").hidden = true;
   document.getElementById("view-main").hidden = false;
 }
 
 /**
  * Reset the create form to defaults, build its dynamic controls, and show it.
- * @param {{preselectAll?: boolean}} [opts] When `preselectAll` is set, every
- *   current-window tab is pre-checked and the name is seeded — the "Save
- *   window" quick action.
  * @returns {Promise<void>}
  */
-async function openCreateView({ preselectAll = false } = {}) {
+async function openCreateView() {
   form.color = GROUP_COLORS[0].key;
   form.mode = settings.defaultMode;
-  windowPreselected = preselectAll;
-  disarmCreate();
 
-  document.getElementById("f-name").value = preselectAll ? defaultWindowName() : "";
+  document.getElementById("f-name").value = "";
   document.getElementById("f-deadline").value = "";
   // Clamped on the way in: the default comes from options, which is a separate
   // surface and may hold a value from before these bounds existed.
@@ -307,23 +432,10 @@ async function openCreateView({ preselectAll = false } = {}) {
   buildSwatches();
   buildModeToggle();
   await buildTabPicker();
-  if (preselectAll) {
-    document.querySelectorAll("#f-tabs input[type=checkbox]").forEach((cb) => { cb.checked = true; });
-    updateTabCountLabel();
-  }
 
   document.getElementById("view-main").hidden = true;
   document.getElementById("view-create").hidden = false;
   document.getElementById("f-name").focus();
-  document.getElementById("f-name").select();
-}
-
-/**
- * A friendly default name for a saved window, like "Window · Apr 1".
- * @returns {string}
- */
-function defaultWindowName() {
-  return `Window · ${formatDate(Date.now())}`;
 }
 
 // ============================================================
@@ -343,8 +455,8 @@ function buildSwatches() {
     el.type = "button";
     el.className = "swatch" + (c.key === form.color ? " is-active" : "");
     el.style.background = c.hex;
-    el.title = c.key;
-    el.setAttribute("aria-label", `${c.key} group color`);
+    el.title = c.label;
+    el.setAttribute("aria-label", `${c.label} group color`);
     el.setAttribute("aria-pressed", String(c.key === form.color));
     el.addEventListener("click", () => {
       form.color = c.key;
@@ -415,8 +527,8 @@ async function buildTabPicker() {
   const tabs = await chrome.tabs.query({ currentWindow: true });
   // Web pages and local files, matching the detail page's add-tab picker:
   // chrome:// and extension pages cannot be reopened from a saved link, so
-  // offering them would save a row that can never be restored — and "Save
-  // window" would close the tab to do it.
+  // offering them would save a row that can never be restored — and close the
+  // tab to do it.
   form.openTabs = tabs.filter((t) => isSaveableUrl(t.url));
 
   const list = document.getElementById("f-tabs");
@@ -475,9 +587,6 @@ function updateTabCountLabel() {
   allBtn.hidden = boxes.length === 0;
   allBtn.textContent = n === boxes.length && n > 0 ? "Select none" : "Select all";
 
-  // Changing the selection invalidates a pending confirm — the button would
-  // otherwise be armed for a count the user has since changed.
-  disarmCreate();
   syncCreateButton();
 }
 
@@ -489,19 +598,8 @@ function updateTabCountLabel() {
  */
 function syncCreateButton() {
   const btn = document.getElementById("create-btn");
-  if (createArmed) return;
   const n = document.querySelectorAll("#f-tabs input:checked").length;
   btn.textContent = n === 0 ? "Save group" : `Save & close ${n} tab${n === 1 ? "" : "s"}`;
-}
-
-/**
- * Reset the create button out of its armed state.
- * @returns {void}
- */
-function disarmCreate() {
-  clearTimeout(createArmTimer);
-  createArmed = false;
-  document.getElementById("create-btn").classList.remove("is-armed");
 }
 
 /**
@@ -512,9 +610,6 @@ function toggleSelectAll() {
   const boxes = [...document.querySelectorAll("#f-tabs input[type=checkbox]")];
   const selectAll = boxes.some((cb) => !cb.checked);
   boxes.forEach((cb) => { cb.checked = selectAll; });
-  // A hand-cleared selection is the user's own, so it no longer needs the
-  // "you didn't pick these" confirm.
-  if (!selectAll) windowPreselected = false;
   updateTabCountLabel();
 }
 
@@ -537,23 +632,6 @@ async function onCreate() {
 
   if (!name) return flash("Give the group a name.");
   if (checked.length === 0) return flash("Select at least one tab.");
-
-  // "Save window" ticks every tab for you, so the first click on a selection
-  // the user never assembled arms the button instead of closing the window.
-  // A hand-picked selection is already deliberate — each box was a decision —
-  // and the button label states the count either way.
-  if (windowPreselected && !createArmed) {
-    const btn = document.getElementById("create-btn");
-    createArmed = true;
-    btn.textContent = `Close ${checked.length} tab${checked.length === 1 ? "" : "s"} & save?`;
-    btn.classList.add("is-armed");
-    createArmTimer = setTimeout(() => {
-      disarmCreate();
-      syncCreateButton();
-    }, CONFIRM_WINDOW);
-    return;
-  }
-  disarmCreate();
 
   const tabIds = checked.map((cb) => Number(cb.value));
   const chosenTabs = form.openTabs.filter((t) => tabIds.includes(t.id));
@@ -644,21 +722,52 @@ async function renderMain() {
   );
   document.getElementById("sw-empty").hidden = groups.length > 0;
 
-  if (viewMode === "list") renderGroupList(shown);
+  if (SURFACE === "panel") renderPanel(shown, panelContext());
+  else if (viewMode === "list") renderGroupList(shown);
   else renderSwitcher(shown, archived);
 }
 
 /**
- * List layout: every group as a card holding all of its tabs as dense rows, so
- * a tab can be found and opened without drilling into the detail page. Cards
- * collapse individually when a group gets long.
+ * Board layout: groups with a deadline as Departures, soonest first, then the
+ * rest as Collections. A heading only appears over a section with rows in it.
  * @param {import("../lib/models.js").TabGroup[]} shown The groups to list.
  * @returns {void}
  */
 function renderGroupList(shown) {
   const wrap = document.getElementById("groups");
   wrap.innerHTML = "";
-  for (const group of shown) wrap.appendChild(renderGroupCard(group));
+  boardGroups = new Map(shown.map((g) => [g.id, g]));
+  const departures = shown.filter((g) => g.deadline != null).sort((a, b) => compareDepartures(a, b));
+  const collections = shown.filter((g) => g.deadline == null);
+  if (departures.length) {
+    wrap.appendChild(boardHead("Due in", "Departures", departures.length));
+    departures.forEach((g) => wrap.appendChild(renderBoardRow(g)));
+  }
+  if (collections.length) {
+    wrap.appendChild(boardHead("Visited", "Collections", collections.length));
+    collections.forEach((g) => wrap.appendChild(renderBoardRow(g)));
+  }
+  if (focusRowId) {
+    wrap.querySelector(`.dep-row[data-group-id="${CSS.escape(focusRowId)}"] .row-toggle`)?.focus();
+    focusRowId = null;
+  }
+}
+
+/**
+ * A section heading over board rows, laid out on the rows' own columns.
+ * @param {string} timeLabel What the time column means here.
+ * @param {string} title The section name.
+ * @param {number} count How many rows follow.
+ * @returns {HTMLElement} The heading row.
+ */
+function boardHead(timeLabel, title, count) {
+  const head = document.createElement("div");
+  head.className = "board-head";
+  head.innerHTML =
+    `<span>${escapeHtml(timeLabel)}</span>` +
+    `<span><span class="board-head-title">${escapeHtml(title)}</span> · ${count}</span>` +
+    `<span>Tabs</span><span class="board-head-status">Status</span>`;
+  return head;
 }
 
 /**
@@ -691,15 +800,6 @@ function renderSwitcher(shown, archived) {
 
   chips.innerHTML = "";
   shown.forEach((g) => chips.appendChild(groupChip(g)));
-
-  // Trailing "+" chip: create a new group without leaving the view.
-  const add = document.createElement("button");
-  add.className = "sw-chip sw-chip-add";
-  add.title = "New group";
-  add.setAttribute("aria-label", "New group");
-  add.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`;
-  add.addEventListener("click", () => openCreateView());
-  chips.appendChild(add);
 
   const selected = selectable.find((g) => g.id === switcherGroupId);
   if (selected) renderSwitcherPanel(panel, selected);
@@ -738,9 +838,10 @@ function groupChip(g) {
  * @returns {HTMLButtonElement[]} The buttons, in display order.
  */
 function groupActionButtons(group, { labelledExpand = false } = {}) {
-  const icon = (title, svg, onClick, extraClass = "") => {
+  const icon = (action, title, svg, onClick, extraClass = "") => {
     const b = document.createElement("button");
     b.className = `icon-btn${extraClass}`;
+    b.dataset.action = action;
     b.title = title;
     b.setAttribute("aria-label", title);
     b.innerHTML = svg;
@@ -751,7 +852,7 @@ function groupActionButtons(group, { labelledExpand = false } = {}) {
   const out = [];
 
   out.push(icon(
-    "Add current tab to this group",
+    "add", "Add current tab to this group",
     `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 8v8M8 12h8"/></svg>`,
     () => addCurrentTabToGroup(group)
   ));
@@ -760,33 +861,38 @@ function groupActionButtons(group, { labelledExpand = false } = {}) {
   // group is not in — so the control has nothing to do there.
   if (!group.archived) {
     out.push(icon(
-      group.pinned ? "Unpin" : "Pin",
+      "pin", group.pinned ? "Unpin" : "Pin",
       `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M5 9l7-7 7 7-3 3v4H8v-4z"/></svg>`,
       async () => { group.pinned = !group.pinned; await upsertGroup(group); rerender(); },
       group.pinned ? " is-active" : ""
     ));
   }
 
+  // One label whatever its state, so the layouts compare equal; the state is
+  // carried by aria-pressed and the tooltip instead.
+  const follow = icon(
+    "follow", "Follow navigation", FOLLOW_SVG,
+    () => toggleFollow(group),
+    group.followNavigation ? " is-active" : ""
+  );
+  follow.setAttribute("aria-pressed", String(!!group.followNavigation));
+  follow.title = followTitle(group);
+  out.push(follow);
+
   out.push(group.archived
     ? icon(
-      "Restore from archive",
+      "archive", "Restore from archive",
       `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6M3 13a9 9 0 1 0 3-7.7L3 8"/></svg>`,
       () => setArchived(group, false)
     )
     : icon(
-      "Archive group",
+      "archive", "Archive group",
       `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></svg>`,
       () => setArchived(group, true)
     ));
 
-  out.push(icon(
-    "Open all tabs",
-    `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/></svg>`,
-    () => openAllTabs(group)
-  ));
-
   const expandSvg = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>`;
-  const expand = icon("Expand view", expandSvg, () => openGroupDetail(group.id));
+  const expand = icon("expand", "Expand view", expandSvg, () => openGroupDetail(group.id));
   if (labelledExpand) {
     expand.className = "sw-expand";
     expand.innerHTML = `${expandSvg}<span>Expand view</span>`;
@@ -797,72 +903,188 @@ function groupActionButtons(group, { labelledExpand = false } = {}) {
 }
 
 /**
- * Build one group card for list view: an identity row with its controls, then
- * every tab as a dense favicon + title row. Clicking a tab opens it; clicking
- * the name opens the detail page. Collapsing hides just the tabs.
+ * The line under a row's name: what its main button would open. A following
+ * collection resumes the tab you were last in; a bookmark collection has no
+ * order, so it just says how many it holds.
  * @param {import("../lib/models.js").TabGroup} group The group.
- * @param {{archived?: boolean}} [opts] Archived cards swap pin/archive for restore.
- * @returns {HTMLElement} The card element.
+ * @param {import("../lib/models.js").SavedTab|null} next Its next undone tab.
+ * @returns {string} The line.
  */
-function renderGroupCard(group, { archived = false } = {}) {
-  const collapsed = collapsedGroups.has(group.id);
-  const card = document.createElement("div");
-  card.className = "group" + (archived ? " is-archived" : "") + (collapsed ? "" : " is-open");
-
-  const deadline = formatDeadline(group.deadline);
-  const doneCount = group.tabs.filter((t) => t.done).length;
-  const tagsHtml = group.tags.length
-    ? `<span class="group-tags">${group.tags.map((t) => `<span class="group-tag">${escapeHtml(t)}</span>`).join("")}</span>`
-    : "";
-
-  const top = document.createElement("div");
-  top.className = "group-top";
-  top.innerHTML = `
-    <div class="group-id">
-      <span class="group-color" style="background:${GROUP_COLOR_HEX[group.color]}"></span>
-      <span class="group-name" title="Open the detail page">${escapeHtml(group.name)}</span>
-      <span class="group-badge mono">${doneCount}/${group.tabs.length}</span>
-      ${tagsHtml}
-    </div>
-    <div class="group-right">
-      <span class="group-deadline mono ${deadline.tone}">${deadline.label}</span>
-    </div>
-  `;
-  top.querySelector(".group-name").addEventListener("click", () => openGroupDetail(group.id));
-
-  const right = top.querySelector(".group-right");
-
-  // Hover furniture. Five icons on every card, times every group, is a wall of
-  // buttons nobody reads — the same problem the board's columns have. They keep
-  // their width at rest so revealing them never shifts the deadline sideways;
-  // what hovering buys is quiet, not space.
-  const actions = document.createElement("div");
-  actions.className = "group-actions";
-  actions.append(...groupActionButtons(group));
-  right.appendChild(actions);
-
-  const caret = document.createElement("button");
-  caret.className = "caret icon-btn";
-  caret.title = collapsed ? "Show tabs" : "Hide tabs";
-  caret.setAttribute("aria-expanded", String(!collapsed));
-  caret.innerHTML = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`;
-  caret.addEventListener("click", () => toggleGroupCollapsed(group.id));
-  right.appendChild(caret);
-
-  card.appendChild(top);
-  if (!collapsed) card.appendChild(buildTabTiles(group, tileGridClass(), "group-tablist"));
-  return card;
+function rowNextText(group, next) {
+  if (!group.tabs.length) return "No tabs yet";
+  if (group.deadline == null) {
+    const resume = group.followNavigation ? resumeTab(group) : null;
+    if (resume) return `Resume: ${resume.title}`;
+    if (!group.followNavigation) return `${group.tabs.length} ${group.tabs.length === 1 ? "tab" : "tabs"}`;
+  }
+  return next ? `Next: ${next.title}` : "Every tab done";
 }
 
 /**
- * Collapse or expand one group's tab list, remembering the choice.
+ * One board row: the group's clock, its name and what is next, its tab count,
+ * and its actions one hover away. The name is the fold toggle; unfolded, the
+ * row shows its tabs and the three things you most often do next.
+ * @param {import("../lib/models.js").TabGroup} group The group.
+ * @param {{archived?: boolean}} [opts] Archived rows get Restore in their tray.
+ * @returns {HTMLElement} The row.
+ */
+function renderBoardRow(group, { archived = false } = {}) {
+  const open = expandedGroups.has(group.id);
+  const row = document.createElement("div");
+  row.className = "group dep-row" + (open ? " is-open" : "") + (archived ? " is-archived" : "");
+  row.dataset.groupId = group.id;
+  const done = group.tabs.filter((t) => t.done).length;
+  const next = nextUndoneTab(group);
+
+  const head = document.createElement("div");
+  head.className = "dep-row-head";
+
+  // The time column: a departure for a group with a deadline, the last visit
+  // for a collection — a collection has nowhere to be by any time.
+  const time = document.createElement("div");
+  time.className = "dep-row-time";
+  const clock = document.createElement("span");
+  clock.className = "dep-row-clock";
+  const status = document.createElement("span");
+  status.className = "dep-row-status";
+  if (group.deadline != null) {
+    paintDeparture(clock, group, "short", intro());
+    paintDeparture(status, group, "flap");
+  } else {
+    const visit = visitStatus(group.lastOpenedAt ?? null);
+    clock.classList.add("dep-visit");
+    paintVisit(clock, group.lastOpenedAt ?? null, "short", intro());
+    status.classList.add("dep-visit-status");
+    status.textContent = visit.status;
+  }
+  time.append(clock, status);
+
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "row-toggle";
+  toggle.setAttribute("aria-expanded", String(open));
+  const nextText = rowNextText(group, next);
+  toggle.innerHTML =
+    `<svg class="row-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>` +
+    `<span class="row-bar" style="background:${GROUP_COLOR_HEX[group.color]}"></span>` +
+    `<span class="row-name">${escapeHtml(group.name)}</span>` +
+    `<span class="row-next">${escapeHtml(nextText)}</span>`;
+  toggle.addEventListener("click", () => toggleRow(group.id));
+
+  const count = document.createElement("span");
+  count.className = "row-count mono";
+  count.textContent = `${done}/${group.tabs.length}`;
+
+  head.append(time, toggle, count);
+  // Folded, the actions are one hover away. Unfolded, they move into the
+  // row's button bar instead (renderRowBody), so none is offered twice.
+  if (!open) {
+    const actions = document.createElement("div");
+    actions.className = "group-actions";
+    actions.append(...groupActionButtons(group));
+    head.appendChild(actions);
+  }
+  row.appendChild(head);
+  if (open) row.appendChild(renderRowBody(group));
+  return row;
+}
+
+/**
+ * An unfolded row's body: its tabs at the chosen tab density, then Open all
+ * and + This tab (a collection adds Resume and Random first), and at the far
+ * end the row's other actions as icons (pin, archive or restore, expand view).
+ * There is no "Continue" here: the tabs are right above, so pick one.
+ * @param {import("../lib/models.js").TabGroup} group The group.
+ * @returns {HTMLElement} The body.
+ */
+function renderRowBody(group) {
+  const body = document.createElement("div");
+  body.className = "dep-row-body";
+  body.appendChild(buildTabTiles(group, tileGridClass(), "group-tablist"));
+
+  const bar = document.createElement("div");
+  bar.className = "dep-row-bar";
+  const button = (label, cls, onClick) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = cls;
+    b.textContent = label;
+    b.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
+    return b;
+  };
+  if (group.deadline == null) {
+    // A collection: pick up the tab you were last in (if it follows you), or
+    // dip in at random — there is no order to continue in.
+    const resume = group.followNavigation ? resumeTab(group) : null;
+    if (resume) bar.appendChild(button("Resume", "row-btn row-btn-primary", () => openSwitcherTab(group, resume)));
+    if (group.tabs.length) {
+      const random = button("Random", `row-btn row-random${resume ? "" : " row-btn-primary"}`, () => {
+        const pick = pickRandom(group);
+        if (pick) openSwitcherTab(group, pick);
+      });
+      random.title = "Open a random one";
+      bar.appendChild(random);
+    }
+  }
+  // Follow gets words here rather than an icon: unfolded is where people look
+  // at a group closely enough to decide it should keep up with them.
+  const following = !!group.followNavigation;
+  const follow = button("", `row-btn row-follow${following ? " is-on" : ""}`, () => toggleFollow(group));
+  follow.innerHTML = `${FOLLOW_SVG}<span>${following ? "Following" : "Follow"}</span>`;
+  follow.setAttribute("aria-pressed", String(following));
+  follow.title = followTitle(group);
+  bar.append(
+    button("Open all", "row-btn", () => openAllTabs(group)),
+    button("+ This tab", "row-btn", () => addCurrentTabToGroup(group)),
+    follow,
+  );
+  // The rest of the row's actions, at the bar's far end. Add-tab and follow
+  // are already buttons on this bar, so their icons are left out.
+  const icons = document.createElement("div");
+  icons.className = "row-icons";
+  icons.append(...groupActionButtons(group).filter((b) => !["add", "follow"].includes(b.dataset.action)));
+  bar.appendChild(icons);
+  body.appendChild(bar);
+  return body;
+}
+
+/**
+ * Keyboard control for the board: arrows (or j/k) move between rows, right
+ * and left fold, A adds the current tab to the focused group, O opens it all.
+ * Enter and Space already work — the row's name is a button.
+ * @param {KeyboardEvent} e The keydown.
+ * @returns {void}
+ */
+function onBoardKey(e) {
+  const toggle = e.target.closest?.(".row-toggle");
+  if (!toggle || e.ctrlKey || e.metaKey || e.altKey) return;
+  const toggles = [...document.querySelectorAll("#groups .row-toggle")];
+  const i = toggles.indexOf(toggle);
+  const id = toggle.closest(".dep-row").dataset.groupId;
+  const open = toggle.getAttribute("aria-expanded") === "true";
+  const group = boardGroups.get(id);
+  switch (e.key) {
+    case "ArrowDown": case "j": toggles[i + 1]?.focus(); break;
+    case "ArrowUp": case "k": toggles[i - 1]?.focus(); break;
+    case "ArrowRight": if (!open) toggleRow(id); break;
+    case "ArrowLeft": if (open) toggleRow(id); break;
+    case "a": case "A": if (group) addCurrentTabToGroup(group); break;
+    case "o": case "O": if (group) openAllTabs(group); break;
+    default: return;
+  }
+  e.preventDefault();
+}
+
+/**
+ * Fold or unfold a board row, remember it, and keep focus on its toggle.
  * @param {string} groupId The group id.
  * @returns {void}
  */
-function toggleGroupCollapsed(groupId) {
-  if (collapsedGroups.has(groupId)) collapsedGroups.delete(groupId);
-  else collapsedGroups.add(groupId);
-  localStorage.setItem("tabbit-collapsed-groups", JSON.stringify([...collapsedGroups]));
+function toggleRow(groupId) {
+  if (expandedGroups.has(groupId)) expandedGroups.delete(groupId);
+  else expandedGroups.add(groupId);
+  localStorage.setItem("tabbit-expanded-groups", JSON.stringify([...expandedGroups]));
+  focusRowId = groupId;
   rerender();
 }
 
@@ -892,7 +1114,7 @@ function renderArchived(archived) {
   const sorted = sortGroups(archived);
   if (viewMode === "list") {
     body.className = "";
-    sorted.forEach((g) => body.appendChild(renderGroupCard(g, { archived: true })));
+    sorted.forEach((g) => body.appendChild(renderBoardRow(g, { archived: true })));
   } else {
     body.className = "sw-chips archived-chips";
     sorted.forEach((g) => body.appendChild(groupChip(g)));
@@ -908,13 +1130,9 @@ function renderArchived(archived) {
 function renderSwitcherPanel(panel, group) {
   panel.innerHTML = "";
   const doneCount = group.tabs.filter((t) => t.done).length;
-  const deadline = formatDeadline(group.deadline);
 
   const head = document.createElement("div");
   head.className = "sw-head";
-  const deadlineMeta = group.deadline
-    ? `<span class="sw-head-sep">·</span><span class="group-deadline mono ${deadline.tone}">${deadline.label}</span>`
-    : "";
   head.innerHTML = `
     <div class="sw-head-id">
       <div class="sw-head-title">
@@ -925,10 +1143,20 @@ function renderSwitcherPanel(panel, group) {
         <span class="mono">${group.tabs.length} tabs</span>
         <span class="sw-head-sep">·</span>
         <span class="mono sw-head-done">${doneCount}/${group.tabs.length} done</span>
-        ${deadlineMeta}
       </div>
     </div>
   `;
+  // No deadline, no departure line: the switcher's meta row stays short.
+  if (group.deadline != null) {
+    const sep = document.createElement("span");
+    sep.className = "sw-head-sep";
+    sep.textContent = "·";
+    const short = document.createElement("span");
+    paintDeparture(short, group, "short", intro());
+    const flap = document.createElement("span");
+    paintDeparture(flap, group, "flap");
+    head.querySelector(".sw-head-meta").append(sep, short, flap);
+  }
   // The panel shows one group at a time, so its actions stay put rather than
   // waiting on hover — there is no repetition here to quieten.
   const actions = document.createElement("div");
@@ -1008,6 +1236,54 @@ function buildTabTiles(group, gridClass, wrapperClass = "") {
   return wrap;
 }
 
+/** How long a tile keeps its "Opened" confirmation, in ms. */
+const OPENED_FLASH_MS = 1500;
+/** The tile that was just opened, so a repaint can carry its flash on. @type {{tabId: string, at: number}|null} */
+let justOpened = null;
+/** @type {number|undefined} Timer that ends the flash. */
+let openedTimer;
+
+/**
+ * A tile's meta line: the usual text, plus an "Opened" tag the flash swaps in
+ * (CSS decides which one shows, so neither has to be rewritten).
+ * @param {string} text The usual meta text.
+ * @returns {string} The meta line's HTML.
+ */
+function metaHtml(text) {
+  return `<span class="meta-text">${escapeHtml(text)}</span>` +
+    `<span class="meta-opened" aria-hidden="true">↗ Opened</span>`;
+}
+
+/**
+ * Record that a tab was just opened and arrange for the flash to end. The
+ * flash outlives a repaint, so it is state rather than a class on one element.
+ * @param {string} tabId The saved tab's id.
+ * @returns {void}
+ */
+function markOpened(tabId) {
+  const at = Date.now();
+  justOpened = { tabId, at };
+  clearTimeout(openedTimer);
+  openedTimer = setTimeout(() => {
+    if (justOpened?.at !== at) return;
+    justOpened = null;
+    document.querySelectorAll(".sw-tile.is-opened").forEach((t) => t.classList.remove("is-opened"));
+  }, OPENED_FLASH_MS);
+}
+
+/**
+ * Play the click confirmation on a live tile, restarting it if it is already
+ * showing (opening the same tab twice in a row should answer twice).
+ * @param {HTMLElement} tile The tile.
+ * @returns {void}
+ */
+function flashOpened(tile) {
+  tile.classList.remove("is-opened");
+  tile.style.removeProperty("--opened-elapsed");
+  void tile.offsetWidth;
+  tile.classList.add("is-opened");
+}
+
 /**
  * Build one preview tile for a tab: favicon + host chip over a large preview,
  * with title and last-active metadata below. Clicking opens the tab.
@@ -1019,7 +1295,20 @@ function renderSwitcherTile(group, tab, compact) {
   const tile = document.createElement("div");
   tile.className = "sw-tile" + (tab.done ? " done" : "");
   tile.title = tab.title;
-  tile.addEventListener("click", () => openSwitcherTab(group, tab));
+  tile.dataset.tabId = tab.id;
+  tile.style.setProperty("--group-color", GROUP_COLOR_HEX[group.color]);
+  tile.addEventListener("click", () => {
+    // Confirm at once; openSwitcherTab repaints the board after the save, and
+    // the repaint picks the flash up where this left it.
+    flashOpened(tile);
+    openSwitcherTab(group, tab);
+  });
+  wireTileDrag(tile, group, tab);
+  const recent = justOpened?.tabId === tab.id && Date.now() - justOpened.at < OPENED_FLASH_MS;
+  if (recent) {
+    tile.classList.add("is-opened");
+    tile.style.setProperty("--opened-elapsed", `${-(Date.now() - justOpened.at)}ms`);
+  }
 
   // Compact / minimal: a favicon + title row instead of an image thumbnail.
   if (compact) {
@@ -1061,7 +1350,7 @@ function renderSwitcherTile(group, tab, compact) {
     info.className = "sw-tile-info";
     info.innerHTML =
       `<div class="sw-tile-title">${escapeHtml(tab.title)}</div>` +
-      `<div class="sw-tile-meta">${escapeHtml(metaLine)}</div>`;
+      `<div class="sw-tile-meta">${metaHtml(metaLine)}</div>`;
 
     // A done checkbox so tabs are easy to tick off without opening the group.
     const check = document.createElement("input");
@@ -1095,7 +1384,7 @@ function renderSwitcherTile(group, tab, compact) {
     : `Saved ${relativeTime(tab.addedAt)}`;
   info.innerHTML =
     `<div class="sw-tile-title">${escapeHtml(tab.title)}</div>` +
-    `<div class="sw-tile-meta">${active}</div>`;
+    `<div class="sw-tile-meta">${metaHtml(active)}</div>`;
 
   tile.append(preview, info);
   return tile;
@@ -1109,6 +1398,7 @@ function renderSwitcherTile(group, tab, compact) {
  */
 async function openSwitcherTab(group, tab) {
   await openTrackedTabs(group, [tab]);
+  markOpened(tab.id);
   tab.lastOpenedAt = Date.now();
   group.lastOpenedAt = Date.now();
   await upsertGroup(group);
@@ -1122,7 +1412,10 @@ async function openSwitcherTab(group, tab) {
  * @returns {Promise<void>}
  */
 async function addCurrentTabToGroup(group) {
-  const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  // The panel belongs to one window; the popup to whichever was focused.
+  const [active] = await chrome.tabs.query(
+    SURFACE === "panel" ? { active: true, currentWindow: true } : { active: true, lastFocusedWindow: true }
+  );
   if (!active || !isSaveableUrl(active.url)) return;
   const tab = createSavedTab({
     url: active.url,
@@ -1135,6 +1428,173 @@ async function addCurrentTabToGroup(group) {
   rerender();
 }
 
+// ============================================================
+// Drag a tab out to remove it
+// ============================================================
+
+/** The tile being dragged, as `{groupId, tabId}`, or null. */
+let dragTile = null;
+
+/**
+ * Make a tile draggable toward the "Drop here to remove" bar. The bar is only
+ * shown for the length of the drag, so it costs nothing when you are not
+ * removing anything.
+ * @param {HTMLElement} tile The tile.
+ * @param {import("../lib/models.js").TabGroup} group The owning group.
+ * @param {import("../lib/models.js").SavedTab} tab The tab.
+ * @returns {void}
+ */
+function wireTileDrag(tile, group, tab) {
+  tile.draggable = true;
+  tile.addEventListener("dragstart", (e) => {
+    dragTile = { groupId: group.id, tabId: tab.id };
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", tab.url);
+    // Dimmed a tick later: dimming now would put the dim in the drag image.
+    setTimeout(() => tile.classList.add("is-dragging"), 0);
+    document.getElementById("p-trash").hidden = false;
+  });
+  tile.addEventListener("dragend", () => {
+    dragTile = null;
+    tile.classList.remove("is-dragging");
+    hideTrashBar();
+  });
+}
+
+/**
+ * Hide the remove bar and clear its hover state.
+ * @returns {void}
+ */
+function hideTrashBar() {
+  const bar = document.getElementById("p-trash");
+  bar.hidden = true;
+  bar.classList.remove("is-drop-target");
+}
+
+/**
+ * Let the remove bar take a dragged tile.
+ * @returns {void}
+ */
+function wireTrashBar() {
+  const bar = document.getElementById("p-trash");
+  bar.addEventListener("dragover", (e) => {
+    if (!dragTile) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    bar.classList.add("is-drop-target");
+  });
+  bar.addEventListener("dragleave", () => bar.classList.remove("is-drop-target"));
+  bar.addEventListener("drop", (e) => {
+    e.preventDefault();
+    const dropped = dragTile;
+    hideTrashBar();
+    if (dropped) removeTabFromGroup(dropped.groupId, dropped.tabId);
+  });
+}
+
+/**
+ * Remove a tab from its group, repaint, and offer an Undo that puts it back
+ * where it was. The tab's preview stays pinned until the toast expires, so an
+ * undo gets its thumbnail back.
+ * @param {string} groupId The owning group's id.
+ * @param {string} tabId The tab's id.
+ * @returns {Promise<void>}
+ */
+async function removeTabFromGroup(groupId, tabId) {
+  const group = await getGroup(groupId);
+  const tab = group?.tabs.find((t) => t.id === tabId);
+  if (!group || !tab) return;
+  const index = group.tabs.indexOf(tab);
+  group.tabs = group.tabs.filter((t) => t.id !== tabId);
+  await upsertGroup(group);
+  await rerender();
+  showToast("Tab removed", {
+    actionLabel: "Undo",
+    onAction: async () => {
+      const g = await getGroup(groupId);
+      if (!g) return;
+      g.tabs.splice(Math.min(index, g.tabs.length), 0, tab);
+      await upsertGroup(g);
+      await rerender();
+    },
+    onExpire: () => { if (tab.previewKey) unpinPreviews([tab.previewKey]); },
+  });
+}
+
+// ---- Toast (transient confirmation + optional Undo) ----------------------------
+
+/** Pending timeout id for the visible toast. */
+let toastTimer = null;
+/** Side-effect to commit when the current toast expires without being undone. */
+let toastExpire = null;
+
+/**
+ * Run and clear any pending toast side-effect (the "commit" of a soft action).
+ * @returns {void}
+ */
+function flushToastExpire() {
+  if (!toastExpire) return;
+  const fn = toastExpire;
+  toastExpire = null;
+  fn();
+}
+
+/**
+ * Show a transient toast with an optional Undo. Showing a new toast first
+ * commits whatever the previous one was holding back.
+ * @param {string} message The message.
+ * @param {{actionLabel?: string, onAction?: () => void, onExpire?: () => void, duration?: number}} [opts] Options.
+ * @returns {void}
+ */
+function showToast(message, { actionLabel, onAction, onExpire = null, duration = 6000 } = {}) {
+  flushToastExpire();
+  const el = document.getElementById("p-toast");
+  el.innerHTML = "";
+  const msg = document.createElement("span");
+  msg.className = "toast-msg";
+  msg.textContent = message;
+  el.appendChild(msg);
+  if (actionLabel && onAction) {
+    const btn = document.createElement("button");
+    btn.className = "toast-action";
+    btn.textContent = actionLabel;
+    btn.addEventListener("click", () => {
+      toastExpire = null;
+      clearTimeout(toastTimer);
+      el.hidden = true;
+      onAction();
+    });
+    el.appendChild(btn);
+  }
+  // Closing early accepts the change, exactly as letting the timer run out.
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "toast-close";
+  close.title = "Dismiss (Esc)";
+  close.setAttribute("aria-label", "Dismiss");
+  close.innerHTML = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>`;
+  close.addEventListener("click", dismissToast);
+  el.appendChild(close);
+  el.hidden = false;
+  toastExpire = onExpire;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(dismissToast, duration);
+}
+
+/**
+ * Hide the toast now and commit whatever it was holding back. Used by its
+ * close button, Escape, and the timer.
+ * @returns {boolean} True if a toast was showing.
+ */
+function dismissToast() {
+  const el = document.getElementById("p-toast");
+  if (el.hidden) return false;
+  clearTimeout(toastTimer);
+  el.hidden = true;
+  flushToastExpire();
+  return true;
+}
+
 /**
  * Toggle a tab's done state from a compact preview row, persist, and repaint.
  * @param {import("../lib/models.js").TabGroup} group The owning group.
@@ -1145,6 +1605,42 @@ async function addCurrentTabToGroup(group) {
 async function toggleTabDone(group, tab, done) {
   tab.done = done;
   await upsertGroup(group);
+  rerender();
+}
+
+/** The follow-navigation icon: a route from one point to another. */
+const FOLLOW_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>`;
+
+/**
+ * The follow toggle's tooltip: what it is set to, and what flipping it does.
+ * @param {import("../lib/models.js").TabGroup} group The group.
+ * @returns {string} The tooltip.
+ */
+function followTitle(group) {
+  return group.followNavigation
+    ? "Following navigation: saved links move with you as you browse on the same site. Click to stop."
+    : "Follow navigation: browse on from a reopened tab and its saved link moves with you (same site only, always revertible).";
+}
+
+/**
+ * Turn following on or off for a group, at once — no form to save. Written
+ * through updateGroup, because the worker may be mid-write on this group for a
+ * followed page change, and a stale copy written back would undo it.
+ * @param {import("../lib/models.js").TabGroup} group The group.
+ * @returns {Promise<void>}
+ */
+async function toggleFollow(group) {
+  const on = !group.followNavigation;
+  const set = (value) => updateGroup(group.id, (g) => { g.followNavigation = value; });
+  await set(on);
+  // Tabs already open were never linked to the group, so following starts
+  // with the next one opened from here.
+  showToast(on
+    ? `"${group.name}" follows navigation from the next time you open a tab from it`
+    : `"${group.name}" no longer follows navigation`, {
+    actionLabel: "Undo",
+    onAction: async () => { await set(!on); rerender(); },
+  });
   rerender();
 }
 
@@ -1211,29 +1707,6 @@ async function loadThumb(container, tab, onSize) {
  */
 async function rerender() {
   await renderMain();
-}
-
-/**
- * Format the time remaining until a deadline, with a CSS tone class.
- * @param {number|null} deadline Epoch ms of the deadline, or null.
- * @returns {{label: string, tone: string}} The display label and a `tone-*` class.
- */
-function formatDeadline(deadline) {
-  if (!deadline) return { label: "No deadline", tone: "tone-muted" };
-  const ms = deadline - Date.now();
-  if (ms <= 0) return { label: "Overdue", tone: "tone-danger" };
-
-  const mins = Math.floor(ms / 60000);
-  const hours = Math.floor(mins / 60);
-  const days = Math.floor(hours / 24);
-
-  let label;
-  if (days >= 1) label = `${days}d ${hours % 24}h left`;
-  else if (hours >= 1) label = `${hours}h ${mins % 60}m left`;
-  else label = `${mins}m left`;
-
-  const tone = hours < 24 ? "tone-warning" : "tone-success";
-  return { label, tone };
 }
 
 /**

@@ -22,7 +22,7 @@ html, body {
   width: 12px; height: 12px; border-radius: 50%;
   background: var(--accent); flex: none;
 }
-.opt-title { margin: 0; font-size: 20px; font-weight: 500; }
+.opt-title { margin: 0; font-size: var(--text-xl); font-weight: 500; }
 .opt-close {
   margin-left: auto; flex: none;
   display: flex; align-items: center; justify-content: center;
@@ -38,9 +38,11 @@ html, body {
   border-radius: var(--radius-lg);
   padding: var(--space-5);
 }
+/* Cards are siblings in a column; without this they sit edge to edge. */
+.opt-card + .opt-card { margin-top: var(--space-4); }
 .opt-card-title {
   margin: 0 0 var(--space-4);
-  font-size: 11px; font-weight: 500;
+  font-size: var(--text-xs); font-weight: 500;
   color: var(--text-tertiary);
   letter-spacing: 0.06em; text-transform: uppercase;
 }
@@ -51,8 +53,8 @@ html, body {
 }
 .opt-row.is-disabled { opacity: 0.45; }
 .opt-row-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.opt-row-label { font-size: 13px; font-weight: 500; color: var(--text-primary); }
-.opt-row-desc { font-size: 12px; line-height: 1.5; color: var(--text-tertiary); }
+.opt-row-label { font-size: var(--text-md); font-weight: 500; color: var(--text-primary); }
+.opt-row-desc { font-size: var(--text-sm); line-height: 1.5; color: var(--text-tertiary); }
 .opt-row-desc strong { color: var(--text-secondary); font-weight: 500; }
 
 .opt-divider { height: 0.5px; background: var(--border); margin: var(--space-4) 0; }
@@ -66,7 +68,7 @@ html, body {
 .opt-actions { display: flex; gap: var(--space-2); flex: none; }
 .opt-btn {
   flex: none;
-  font-family: var(--font-ui); font-size: 12px; font-weight: 500;
+  font-family: var(--font-ui); font-size: var(--text-sm); font-weight: 500;
   color: var(--text-secondary);
   background: var(--bg-card); border: 0.5px solid var(--border-strong);
   border-radius: var(--radius-md); padding: 8px 14px; cursor: pointer;
@@ -79,7 +81,18 @@ html, body {
   position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
   background: var(--bg-hover); border: 0.5px solid var(--border-strong);
   border-radius: var(--radius-md); padding: 10px 14px;
-  font-size: 12px; color: var(--text-primary);
+  font-size: var(--text-sm); color: var(--text-primary);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 .opt-toast[hidden] { display: none; }
+
+/* Two-way choice (Toolbar button): a segmented control. */
+.opt-seg { flex: none; display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-md); overflow: hidden; }
+.opt-seg-btn {
+  padding: 6px 12px; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: var(--text-sm); color: var(--text-secondary); white-space: nowrap;
+}
+.opt-seg-btn + .opt-seg-btn { border-left: 1px solid var(--border-strong); }
+.opt-seg-btn:hover { color: var(--text-primary); }
+.opt-seg-btn[aria-checked="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.opt-seg-btn:focus-visible { outline: 2px solid var(--text-primary); outline-offset: -2px; }

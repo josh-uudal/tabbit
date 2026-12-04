@@ -1,0 +1,372 @@
+/**
+ * @file Browser flows for the side panel: the real popup.js mounted with
+ * `?surface=panel` inside test/harness.html.
+ * @module test/flows.panel
+ */
+
+const $ = (id) => document.getElementById(id);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * A saved tab for seeding.
+ * @param {string} id Tab id.
+ * @param {string} url Its address.
+ * @param {string} title Its title.
+ * @param {boolean} [done=false] Whether it's ticked off.
+ * @returns {object} A SavedTab-shaped object.
+ */
+const tab = (id, url, title, done = false) => ({
+  id, url, title, favIconUrl: "", previewKey: null, addedAt: Date.now(), done, note: "",
+  preDoneIndex: null, lastOpenedAt: null, scrollY: 0,
+});
+
+/**
+ * A group for seeding.
+ * @param {string} id Group id.
+ * @param {string} name Its name.
+ * @param {object[]} tabs Its tabs.
+ * @param {object} [extra] Fields to override.
+ * @returns {object} A TabGroup-shaped object.
+ */
+const group = (id, name, tabs, extra = {}) => ({
+  id, name, color: "red", createdAt: Date.now(), deadline: Date.now() + 3600000,
+  reminderMode: "consistency", reminderCount: 0, pinned: false, archived: false, tags: [],
+  followNavigation: false, repeat: "none", lastResetAt: null, lastOpenedAt: null, tabs, ...extra,
+});
+
+/**
+ * Exercise the side panel and report each assertion.
+ * @param {object} chrome The installed mock, for reading storage and the call log.
+ * @returns {Promise<{pass: number, fail: number, lines: string[]}>}
+ */
+export async function run(chrome) {
+  const lines = [];
+  let pass = 0, fail = 0;
+  const T = (name, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    ok ? pass++ : fail++;
+    lines.push(`${ok ? "ok  " : "FAIL"} ${name}` +
+      (ok ? "" : `\n       got  ${JSON.stringify(got)}\n       want ${JSON.stringify(want)}`));
+  };
+  /** Write groups to storage and give the panel time to redraw. */
+  const setGroups = async (groups) => { await chrome.storage.local.set({ groups }); await wait(350); };
+  const groups = () => structuredClone(chrome._local.groups);
+  const rowOf = (id) => document.querySelector(`.pn-group[data-group-id="${id}"]`);
+
+  // --- panel mode ------------------------------------------------------------------
+  T("the body says panel", document.body.dataset.surface, "panel");
+  T("no View menu in the panel", getComputedStyle($("view-btn")).display, "none");
+  // Run with &layout=switcher too: the popup's layout choice must not reach the panel.
+  T("the panel's list shows whatever the popup's layout", [$("view-list").hidden, $("view-switcher").hidden], [false, true]);
+  T("seeded groups are listed", !!rowOf("g-alpha"), true);
+
+  await setGroups([...groups(), group("g-new", "Fresh group", [])]);
+  T("a change elsewhere redraws the panel", !!rowOf("g-new"), true);
+  T("an empty group leaves no gap for icons", getComputedStyle(rowOf("g-new").querySelector(".pn-icons")).display, "none");
+
+  $("new-group-btn").click();
+  await wait(200);
+  T("new group works in the panel", $("view-create").hidden, false);
+  $("back-btn").click();
+  await wait(100);
+  T("back returns to the list", $("view-main").hidden, false);
+
+  // --- A1 icon rows ------------------------------------------------------------------
+  const bigTabs = Array.from({ length: 40 }, (_, i) => tab(`b${i}`, `https://site${i % 7}.org/p${i}`, `Page ${i}`, i < 3));
+  await setGroups([...groups().filter((g) => g.id !== "g-new"), group("g-big", "Big group", bigTabs, { deadline: Date.now() + 7200000 })]);
+  T("sections in order", [...document.querySelectorAll(".pn-sec-title")].map((h) => h.textContent), ["Departures", "Collections"]);
+  T("one icon per tab for a short group", rowOf("g-alpha").querySelectorAll(".pn-icon").length, 2);
+  T("done tab is faded", rowOf("g-alpha").querySelector('[data-tab-id="t2"]').classList.contains("is-done"), true);
+  T("next tab is ringed", rowOf("g-alpha").querySelector('[data-tab-id="t1"]').classList.contains("is-next"), true);
+  T("icons are named by title and site", rowOf("g-alpha").querySelector(".pn-icon").getAttribute("aria-label"), "Chapter one, example.com");
+  T("the clock is painted from the deadline", rowOf("g-alpha").querySelector(".pn-clock").dataset.depAs, "tiles");
+  T("a collection gets a visit clock", rowOf("g-beta").querySelector(".pn-clock").dataset.visitAs, "tiles");
+  T("count reads done/total", rowOf("g-alpha").querySelector(".pn-count").textContent, "1/2");
+
+  /** Distinct icon rows in a group, counting the +N button. */
+  const rowsOfIcons = (row) => new Set([...row.querySelectorAll(".pn-icons > .pn-icon, .pn-icons > .pn-more")].map((el) => el.offsetTop)).size;
+  const perRow = (row) => {
+    const tops = [...row.querySelectorAll(".pn-icons > .pn-icon")].map((el) => el.offsetTop);
+    return tops.filter((t) => t === tops[0]).length;
+  };
+  T("a long group stops at two rows", rowsOfIcons(rowOf("g-big")), 2);
+  T("the overflow button says how many more",
+    rowOf("g-big").querySelector(".pn-more").textContent.trim(),
+    `+${40 - rowOf("g-big").querySelectorAll(".pn-icons > .pn-icon").length}`);
+  const wideRow = perRow(rowOf("g-big"));
+  $("surface").style.width = "220px";
+  await wait(150);
+  T("a narrower panel fits fewer per row", perRow(rowOf("g-big")) < wideRow, true);
+  T("and still stops at two rows", rowsOfIcons(rowOf("g-big")), 2);
+  $("surface").style.width = "340px";
+  await wait(150);
+
+  const tabsBefore = chrome._tabs.length;
+  rowOf("g-alpha").querySelector('[data-tab-id="t1"]').click();
+  await wait(200);
+  T("clicking an icon opens the tab", chrome._tabs.length > tabsBefore && chrome._tabs.some((t) => t.url === "https://example.com/one"), true);
+  T("the clicked icon is marked as opened", rowOf("g-alpha").querySelector('[data-tab-id="t1"]').classList.contains("is-opened"), true);
+  T("only that icon", document.querySelectorAll("#groups .is-opened").length, 1);
+  await wait(1500);
+  T("the mark clears after a moment", document.querySelectorAll("#groups .is-opened").length, 0);
+  const fading = rowOf("g-alpha").querySelector('[data-tab-id="t1"]');
+  T("and fades out rather than switching off",
+    [fading.classList.contains("is-fading"), getComputedStyle(fading).transitionDuration.split(",")[0].trim()], [true, "0.6s"]);
+  await wait(700);
+  T("the fade finishes", document.querySelectorAll("#groups .is-fading").length, 0);
+  await chrome.tabs.remove(chrome._tabs.filter((t) => t.id >= 1000).map((t) => t.id));
+
+  window.close = () => { window.__closed = true; };
+  rowOf("g-alpha").querySelector(".pn-name").click();
+  await wait(100);
+  T("a group name opens its page", chrome._log.some((l) => l.msg?.type === "OPEN_GROUP_MODAL" && l.msg.groupId === "g-alpha"), true);
+  T("opening a group does not close the panel", window.__closed ?? false, false);
+
+  // The + checks the page you're on when you reach the group.
+  const add = () => rowOf("g-beta").querySelector(".pn-add");
+  rowOf("g-beta").dispatchEvent(new Event("pointerenter"));
+  await wait(100);
+  T("+ is enabled on a saveable page", add().getAttribute("aria-disabled"), "false");
+  add().click();
+  await wait(200);
+  T("+ reads the panel's own window", chrome._log.some((l) => l.api === "tabs.query" && l.q?.active && l.q.currentWindow === true), true);
+  T("+ added the page", groups().find((g) => g.id === "g-beta").tabs.length, 1);
+  // A double click's second click lands after the first one's write.
+  const plus = add();
+  plus.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  await wait(40);
+  plus.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+  await wait(300);
+  T("double-clicking + adds the page once", groups().find((g) => g.id === "g-beta").tabs.length, 2);
+  add().click();
+  await wait(300);
+  T("a later single click adds it again", groups().find((g) => g.id === "g-beta").tabs.length, 3);
+  const settingsTab = chrome._tabs.find((t) => t.url.startsWith("chrome://"));
+  chrome._tabs.forEach((t) => { t.active = t === settingsTab; });
+  rowOf("g-beta").dispatchEvent(new Event("pointerenter"));
+  await wait(100);
+  T("+ says it can't save this page, and stays focusable",
+    [add().getAttribute("aria-disabled"), add().getAttribute("aria-label"), add().disabled],
+    ["true", "Add the page you're on to Shipping: this page can't be saved", false]);
+  add().click();
+  await wait(200);
+  T("clicking it then adds nothing", groups().find((g) => g.id === "g-beta").tabs.length, 3);
+  await setGroups(groups().map((g) => g.id === "g-alpha" ? { ...g, name: "Reading list, again" } : g));
+  T("a redraw keeps it marked", add().getAttribute("aria-disabled"), "true");
+  await setGroups(groups().map((g) => g.id === "g-alpha" ? { ...g, name: "Reading list" } : g));
+  chrome._tabs.forEach((t, i) => { t.active = i === 0; });
+
+  // --- overflow dropdown ------------------------------------------------------------
+  const more = () => rowOf("g-big").querySelector(".pn-more");
+  const drop = () => document.querySelector('.pn-drop[data-group-id="g-big"]');
+  const hiddenCount = Number(more().dataset.hidden);
+  const after = () => rowOf("g-big").nextElementSibling;
+  const afterTop = after().getBoundingClientRect().top;
+  more().click();
+  await wait(50);
+  T("the dropdown opens", !!drop(), true);
+  T("it holds every hidden tab", drop()?.querySelectorAll(".pn-icon").length, hiddenCount);
+  T("the button says it's open", more().getAttribute("aria-expanded"), "true");
+  T("it lays over the list, nothing below moves", after().getBoundingClientRect().top, afterTop);
+  T("its icons open tabs like the others", drop()?.querySelector(".pn-icon").dataset.tabId, `b${40 - hiddenCount}`);
+  const dropIcons = () => [...drop().querySelectorAll(".pn-icon")];
+  dropIcons()[0].focus();
+  dropIcons()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  T("arrow keys move between its icons", document.activeElement === dropIcons()[1], true);
+  dropIcons()[1].dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await wait(20);
+  T("Esc closes it", drop(), null);
+  T("and focus goes back to the button", document.activeElement === more(), true);
+  more().click(); await wait(20);
+  more().click(); await wait(20);
+  T("a second click closes it", drop(), null);
+  more().click(); await wait(20);
+  document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  await wait(20);
+  T("a click elsewhere closes it", drop(), null);
+
+  // A redraw from elsewhere keeps it open while the group still overflows.
+  more().click(); await wait(20);
+  await setGroups(groups().map((g) => g.id === "g-big" ? { ...g, tabs: g.tabs.slice(0, -1) } : g));
+  T("still open after a change elsewhere", !!drop(), true);
+  T("with one icon fewer", drop()?.querySelectorAll(".pn-icon").length, hiddenCount - 1);
+  await setGroups(groups().map((g) => g.id === "g-big" ? { ...g, archived: true } : g));
+  T("gone once its group is archived", drop(), null);
+  await setGroups(groups().map((g) => g.id === "g-big" ? { ...g, archived: false } : g));
+
+  // --- A2 tree and the layout toggle -------------------------------------------
+  T("the layout toggle shows in the panel", getComputedStyle($("panel-layout")).display !== "none", true);
+  T("icons is the default", document.querySelector('[data-panel-layout="icons"]').getAttribute("aria-pressed"), "true");
+  document.querySelector('[data-panel-layout="tree"]').click();
+  await wait(250);
+  const tg = (id) => document.querySelector(`.pt-group[data-group-id="${id}"]`);
+  const tabRows = () => document.querySelectorAll(".pt-tab");
+  T("the tree shows", !!tg("g-alpha"), true);
+  T("the choice is saved", chrome._local.settings.panelLayout, "tree");
+  T("groups start closed", tabRows().length, 0);
+  tg("g-alpha").querySelector(".pt-toggle").click();
+  await wait(250);
+  T("opening a group lists its tabs", tabRows().length, 2);
+  T("and remembers it", chrome._local.settings.panelOpenIds, ["g-alpha"]);
+  T("its line says it's open", tg("g-alpha").querySelector(".pt-toggle").getAttribute("aria-expanded"), "true");
+  const doneTitle = document.querySelector('.pt-tab[data-tab-id="t2"] .pt-title');
+  T("a done tab is struck through", getComputedStyle(doneTitle).textDecorationLine, "line-through");
+  T("the next tab says so", document.querySelector('.pt-tab[data-tab-id="t1"]').classList.contains("is-next"), true);
+
+  tg("g-big").querySelector(".pt-toggle").click();
+  await wait(250);
+  const bigCount = groups().find((g) => g.id === "g-big").tabs.length;
+  const bigRows = () => document.querySelectorAll('.pt-tab[data-group-id="g-big"]');
+  T("a long group shows six, then more", [bigRows().length, document.querySelector('.pt-more[data-group-id="g-big"]')?.textContent],
+    [6, `+ ${bigCount - 6} more`]);
+  document.querySelector('.pt-more[data-group-id="g-big"]').click();
+  await wait(50);
+  T("more lists the rest in place", bigRows().length, bigCount);
+
+  document.querySelector('.pt-tab[data-tab-id="t1"] .pt-done').click();
+  await wait(300);
+  T("done from the tree", groups().find((g) => g.id === "g-alpha").tabs.find((t) => t.id === "t1").done, true);
+  document.querySelector('.pt-tab[data-tab-id="t1"] .pt-done').click();
+  await wait(300);
+  document.querySelector('.pt-tab[data-tab-id="t2"] .pt-remove').click();
+  await wait(300);
+  T("remove from the tree", groups().find((g) => g.id === "g-alpha").tabs.map((t) => t.id), ["t1"]);
+  const tabsNow = chrome._tabs.length;
+  document.querySelector('.pt-tab[data-tab-id="t1"] .pt-open').click();
+  await wait(200);
+  T("open from the tree", chrome._tabs.length > tabsNow, true);
+  await chrome.tabs.remove(chrome._tabs.filter((t) => t.id >= 1000).map((t) => t.id));
+
+  document.querySelector(".pt-collapse").click();
+  await wait(250);
+  T("collapse all", [chrome._local.settings.panelOpenIds, tabRows().length], [[], 0]);
+
+  document.querySelector('[data-panel-layout="icons"]').click();
+  await wait(250);
+  T("back to icons", [!!rowOf("g-alpha"), chrome._local.settings.panelLayout], [true, "icons"]);
+
+  // --- search ---------------------------------------------------------------------------
+  const search = $("panel-search");
+  T("search shows in the panel", getComputedStyle(search).display !== "none", true);
+  const type = async (text) => {
+    search.value = text;
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await wait(80);
+  };
+  await type("page 3");
+  T("search keeps matching groups only", [...document.querySelectorAll(".pn-group")].map((r) => r.dataset.groupId), ["g-big"]);
+  T("and only the matching tabs", rowOf("g-big").querySelectorAll(".pn-icon").length, 10); // Page 3, 30–38 (39 was removed above)
+  const bigBefore = groups().find((g) => g.id === "g-big").tabs.length;
+  rowOf("g-big").querySelector(".pn-icon").click();
+  await wait(250);
+  T("opening a found tab keeps the rest of its group", groups().find((g) => g.id === "g-big").tabs.length, bigBefore);
+  await chrome.tabs.remove(chrome._tabs.filter((t) => t.id >= 1000).map((t) => t.id));
+  T("the query survives a redraw", [search.value, document.querySelectorAll(".pn-group").length], ["page 3", 1]);
+  await type("page 4");
+  T("a search doesn't ring a later tab as next", rowOf("g-big").querySelector('[data-tab-id="b4"]').classList.contains("is-next"), false);
+  await type("zzzz");
+  T("no match says so", document.querySelector(".pn-nomatch")?.textContent, "No tabs match");
+  search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await wait(80);
+  T("Esc clears the search", [search.value, !!rowOf("g-alpha")], ["", true]);
+  search.blur();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+  T("Ctrl K focuses search", document.activeElement === search, true);
+  T("the focused search box shows a ring", getComputedStyle(search.closest(".panel-search")).boxShadow !== "none", true);
+  document.querySelector('[data-panel-layout="tree"]').click();
+  await wait(250);
+  await type("chapter");
+  T("in the tree, matches show open", [...document.querySelectorAll(".pt-tab")].map((r) => r.dataset.tabId), ["t1"]);
+  T("without changing what's saved open", chrome._local.settings.panelOpenIds, []);
+  document.querySelector('.pt-group[data-group-id="g-alpha"] .pt-toggle').click();
+  await wait(250);
+  T("closing a match during a search hides its tabs", [document.querySelectorAll(".pt-tab").length,
+    document.querySelector('.pt-group[data-group-id="g-alpha"] .pt-toggle').getAttribute("aria-expanded")], [0, "false"]);
+  T("and saves nothing", chrome._local.settings.panelOpenIds, []);
+  document.querySelector('.pt-group[data-group-id="g-alpha"] .pt-toggle').click();
+  await wait(250);
+  document.querySelector(".pt-collapse").click();
+  await wait(250);
+  T("collapse all works during a search", document.querySelectorAll(".pt-tab").length, 0);
+  await type("chapter");
+  T("a new search opens the matches again", document.querySelectorAll(".pt-tab").length, 1);
+  await type("");
+  document.querySelector('[data-panel-layout="icons"]').click();
+  await wait(250);
+
+  const live = groups().filter((g) => !g.archived);
+  T("footer counts groups and tabs", document.querySelector(".pn-foot-count")?.textContent,
+    `${live.length} groups · ${live.reduce((n, g) => n + g.tabs.length, 0)} tabs`);
+
+  // --- acting on a group that changed since the last redraw ------------------------
+  // The service worker writes groups while the panel stays open (a followed
+  // tab's scroll and address). Write straight into the store, as a write that
+  // lands between two redraws would, then act from the panel.
+  const sneak = (mutate) => {
+    const g = chrome._local.groups.find((x) => x.id === "g-alpha");
+    mutate(g);
+  };
+  sneak((g) => g.tabs.push(tab("t9", "https://example.com/nine", "Written meanwhile")));
+  rowOf("g-alpha").querySelector('[data-tab-id="t1"]').click();
+  await wait(300);
+  T("opening a tab keeps what was saved meanwhile", groups().find((g) => g.id === "g-alpha").tabs.some((t) => t.id === "t9"), true);
+  await chrome.tabs.remove(chrome._tabs.filter((t) => t.id >= 1000).map((t) => t.id));
+  sneak((g) => { g.name = "Renamed meanwhile"; });
+  document.querySelector('[data-panel-layout="tree"]').click();
+  await wait(250);
+  document.querySelector(`.pt-group[data-group-id="g-alpha"] .pt-toggle`).click();
+  await wait(250);
+  sneak((g) => { g.tags = ["meanwhile"]; });
+  document.querySelector('.pt-tab[data-tab-id="t1"] .pt-done').click();
+  await wait(300);
+  T("ticking a tab off keeps what was saved meanwhile", groups().find((g) => g.id === "g-alpha").tags, ["meanwhile"]);
+  document.querySelector('[data-panel-layout="icons"]').click();
+  await wait(250);
+
+  // --- redraws: only when something shown changed, and focus survives them --------
+  const icon = rowOf("g-alpha").querySelector('[data-tab-id="t1"]');
+  icon.focus();
+  await setGroups(groups().map((g) => g.id === "g-alpha"
+    ? { ...g, tabs: g.tabs.map((t) => t.id === "t1" ? { ...t, scrollY: 900 } : t) } : g));
+  T("a scroll-only write doesn't redraw the panel", document.activeElement === icon && icon.isConnected, true);
+  await setGroups(groups().map((g) => g.id === "g-beta" ? { ...g, name: "Shipping, renamed" } : g));
+  T("a real change redraws", rowOf("g-beta").querySelector(".pn-name").textContent, "Shipping, renamed");
+  T("and focus stays on the same tab", [document.activeElement?.classList.contains("pn-icon"), document.activeElement?.dataset.tabId], [true, "t1"]);
+
+  document.querySelector('[data-panel-layout="tree"]').click();
+  await wait(250);
+  const toggleOf = (id) => document.querySelector(`.pt-group[data-group-id="${id}"] .pt-toggle`);
+  toggleOf("g-beta").focus();
+  toggleOf("g-beta").click();
+  await wait(250);
+  T("opening a tree group by keyboard keeps focus on it", document.activeElement === toggleOf("g-beta"), true);
+  await setGroups(groups().filter((g) => g.id !== "g-beta"));
+  toggleOf("g-alpha").click();
+  await wait(250);
+  T("saving open groups forgets deleted ones", chrome._local.settings.panelOpenIds.includes("g-beta"), false);
+  if (toggleOf("g-alpha").getAttribute("aria-expanded") !== "true") { toggleOf("g-alpha").click(); await wait(250); }
+  const treeTitle = document.querySelector('.pt-tab[data-tab-id="t1"] .pt-title');
+  treeTitle.click();
+  await wait(200);
+  const treeRow = () => document.querySelector('.pt-tab[data-tab-id="t1"]');
+  T("a tree tab is marked opened, through the redraw", treeRow().classList.contains("is-opened"), true);
+  T("it says Opened in place of its site", [getComputedStyle(treeRow().querySelector(".pt-opened")).display !== "none", getComputedStyle(treeRow().querySelector(".pt-next, .pt-host")).display], [true, "none"]);
+  await chrome.tabs.remove(chrome._tabs.filter((t) => t.id >= 1000).map((t) => t.id));
+  document.querySelector('[data-panel-layout="icons"]').click();
+  await wait(250);
+
+  // Handing the toolbar button back to the popup closes the open panel, which
+  // the button can no longer toggle.
+  window.__closed = false;
+  await chrome.storage.local.set({ settings: { ...chrome._local.settings, panelLayout: "icons" } });
+  await wait(50);
+  T("other settings changes leave the panel open", window.__closed, false);
+  await chrome.storage.local.set({ settings: { ...chrome._local.settings, toolbarAction: "sidepanel" } });
+  await wait(50);
+  T("switching to the side panel leaves it open", window.__closed, false);
+  await chrome.storage.local.set({ settings: { ...chrome._local.settings, toolbarAction: "popup" } });
+  await wait(50);
+  T("switching to the popup closes the panel", window.__closed, true);
+
+  return { pass, fail, lines };
+}

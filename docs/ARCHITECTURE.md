@@ -33,6 +33,8 @@ tabbit/
 │   ├── reminders.js           Reminder-time math + alarm helpers
 │   ├── previews.js            IndexedDB cache + WebP compression + LRU eviction
 │   ├── tracking.js           Follow-navigation link map (chrome.storage.session)
+│   ├── collections.js         No-deadline groups: left off at, status, resume, random, Rediscover
+│   ├── departures.js          Departure status + countdown strings; paints and re-ticks them
 │   └── format.js              Shared display helpers (dates, host, escaping)
 ├── background/
 │   └── service-worker.js      Coordinator: capture, alarms, auto-archive, messages
@@ -88,9 +90,13 @@ UI communicate by **message passing** (`chrome.runtime.sendMessage`).
 | `lib/reminders.js` | Reminder-time math, alarm create/clear | worker, UI |
 | `lib/previews.js` | IndexedDB screenshot cache: URL keys, pinning, size cap, `compressPreview` | UI, worker |
 | `lib/tracking.js` | The browser-tab → saved-tab map behind follow-navigation | worker |
+| `lib/collections.js` | Groups with no deadline: where each tab left off (title / scroll / note), its status, which tab to resume, random and Rediscover picks | UI |
+| `lib/departures.js` | A group's departure status (delayed / boarding / on time / departed / none) and its strings; `paintDeparture` / `refreshDepartures` put them on elements and re-tick them | UI |
 | `lib/format.js` | Shared display helpers (`formatDate`, `relativeTime`, `hostOf`, `escapeHtml`, `safeHref`) | UI |
 | `background/service-worker.js` | Event wiring; browse-time capture + compression (skipped when `capturePreviews` is off); hourly auto-archive sweep; `OPEN_GROUP_MODAL` | — (entry point) |
-| `popup/popup.js` | Two layouts at one width — **list** (every group, all tabs as dense rows) and **switcher** (one group with previews) — plus the create form, tag filter, and archive section; opening a group sends `OPEN_GROUP_MODAL` | — (entry point) |
+| `popup/popup.js` | Two layouts at one width — **board** (Departures then Collections, one row per group, unfolding in place to its tabs; comfortable or compact rows; keyboard control) and **switcher** (one group with previews) — plus the create form, tag filter, and archive section; opening a group sends `OPEN_GROUP_MODAL` | — (entry point) |
+| `popup/panel.js` | The side panel's group list. The side panel loads `popup/panel.html`, a copy of `popup.html` whose `<body data-surface="panel">` marks it (Brave doesn't reliably load a `default_path` with a query string). Edit `popup.html` only, then run `node scripts/sync-panel-html.mjs`; `test/panel-html.test.mjs` fails if they drift. The harness still uses `?surface=panel`. popup.js reads either once (`SURFACE`) and, in panel mode, hands the main list to `renderPanel` — **icons** (two lines per group, icon rows capped at two with a `+N` dropdown) or **tree** — redraws on `chrome.storage.onChanged`, never calls `window.close()`, and adds the current tab from its own window. Actions go through the stored group, never a search-filtered copy | `lib/sidepanel.js`, `lib/departures.js` |
+| `lib/sidepanel.js` | Pure side panel helpers: icons per row, overflow split, search filter, `hasSidePanel`, `applyToolbarAction` (popup vs side panel on the toolbar button), the right-click menu item, `openFromShortcut` (side panel, or the popup where there is none) | — |
 | `modal/modal.js` | The group-detail page (3-column + sticky dock). Reads `?groupId=…` and persists every change through `lib/`. | — (entry point) |
 | `options/options.js` | Settings page: capture toggle, clear cache, modal density, export / import | — (entry point) |
 
@@ -157,6 +163,7 @@ click group card in popup
   ├─ render(): pull TabGroup from storage, set tab title+favicon, paint the page
   ├─ Header: colour dot (popover) · click-to-rename title · tabs badge
   │    summary line ("Due 8 Aug · 3 reminders · Consistency · #manga") → expands settings
+  │    follow chip beside it → setFollow(): saves at once via updateGroup, Undo toast
   │    progress + live time-left bars · Open all · ⋯ menu (pin / mark all / delete)
   ├─ Settings panel (collapsed by default): deadline + reminders + mode · tags +
   │    follow-navigation · reminder calendar · stats. The calendar and stats render
@@ -202,8 +209,8 @@ chrome.tabs.onRemoved → untrackTab(tabId)
 
 Scroll position rides along with it. On every `complete` for a tracked tab the
 worker injects a debounced reporter (`chrome.scripting`, isolated world) that
-posts `SCROLL_POSITION` on scroll and on `pagehide` — `onRemoved` fires too late
-to read a closing tab. The saved offset is re-applied **once per open**, and only
+posts `SCROLL_POSITION` (`y` in px, `pct` 0–100 of the scrollable height) on
+scroll and on `pagehide` — `onRemoved` fires too late to read a closing tab. The saved offset is re-applied **once per open**, and only
 while the tab is still on the page that was saved; a followed navigation resets
 it to the top, since a new chapter should not open halfway down.
 
@@ -339,8 +346,14 @@ The look is defined once in `config/tokens.css` (CSS variables) and mirrored in
 `config/constants.js` where JS needs the same values (e.g. group colors). See
 [`CONVENTIONS.md`](./CONVENTIONS.md#ui) for the UI rules that go with it.
 
-- **Accent:** indigo `#6366F1` (reserved for the UI, so it isn't a group color;
-  white text sits on it).
-- **Surfaces:** near-black, layered — `#0D0D0D` → `#161618` → `#1E1E22`.
-- **Type:** Geist for the UI, Geist Mono for numbers, dates, URLs, cache sizes.
-- **Feel:** soft rounded corners, hairline borders, roomy spacing, thin icons.
+The current direction is **Departures** — see
+[the spec](./superpowers/specs/2026-10-02-departures-design.md).
+
+- **Accent:** amber `#FFB000`, dark text on it. Actions and the "boarding"
+  status only, so it isn't a group color.
+- **Surfaces:** warm black, layered — `#0B0A08` → `#15130F` → `#1C1915`.
+- **Type:** Geist for the UI, Geist Mono for numbers, dates, URLs, cache
+  sizes, Doto (dot matrix) for countdown tiles and status flaps. Sizes come
+  from the `--text-*` scale.
+- **Status:** every group's departure status comes from `lib/departures.js`.
+- **Feel:** tight corners, hairline borders, roomy spacing, thin icons.

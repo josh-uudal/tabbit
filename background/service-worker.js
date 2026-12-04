@@ -14,6 +14,7 @@ import {
 import { scheduleReminders, clearReminders, parseAlarmName } from "../lib/reminders.js";
 import { putPreview, previewKeyForUrl, compressPreview, unpinPreviews } from "../lib/previews.js";
 import { trackTab, getTracked, untrackTab, markRestored } from "../lib/tracking.js";
+import { hasSidePanel, applyToolbarAction, registerPanelMenu, PANEL_MENU_ID, openFromShortcut } from "../lib/sidepanel.js";
 
 console.log("[Tabbit] service worker booted");
 
@@ -239,6 +240,7 @@ async function syncTrackedTab(browserTabId, changeInfo, tab) {
       // A new page starts at the top; carrying the old offset over would drop the
       // reader into the middle of a chapter they haven't read.
       saved.scrollY = 0;
+      saved.scrollPct = null;
       // Unpinned after the lock releases — the cache is a separate store, and
       // holding a write lock across it would stall every other writer.
       dropped = prevKey;
@@ -281,7 +283,9 @@ function scrollReporter() {
   let timer = null;
   const send = () => {
     try {
-      chrome.runtime.sendMessage({ type: "SCROLL_POSITION", y: Math.round(window.scrollY) })
+      const room = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+      const pct = Math.min(100, Math.max(0, Math.round((100 * scrollY) / room)));
+      chrome.runtime.sendMessage({ type: "SCROLL_POSITION", y: Math.round(window.scrollY), pct })
         .catch(() => {});
     } catch { /* extension reloaded out from under the page */ }
   };
@@ -342,9 +346,10 @@ async function setUpScroll(browserTabId, tab) {
  * Record a reported scroll position onto the saved tab it belongs to.
  * @param {number} browserTabId The reporting tab.
  * @param {number} y The scroll offset.
+ * @param {number|null} [pct] How far down the page that is, 0–100.
  * @returns {Promise<void>}
  */
-async function saveScrollPosition(browserTabId, y) {
+async function saveScrollPosition(browserTabId, y, pct = null) {
   const tracked = await getTracked(browserTabId);
   if (!tracked) return;
   // Scroll reports arrive while the follow handler may be mid-write on the same
@@ -352,8 +357,9 @@ async function saveScrollPosition(browserTabId, y) {
   await updateGroup(tracked.groupId, (group) => {
     if (!group.followNavigation) return false;
     const saved = group.tabs.find((t) => t.id === tracked.tabId);
-    if (!saved || saved.scrollY === y) return false;
+    if (!saved || (saved.scrollY === y && saved.scrollPct === pct)) return false;
     saved.scrollY = y;
+    saved.scrollPct = pct;
   });
 }
 
@@ -368,6 +374,31 @@ async function handleInstalled() {
     await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: DEFAULT_SETTINGS });
   }
   await ensureMaintenance();
+  await syncSidePanel();
+}
+
+/**
+ * Point the toolbar button at the popup or the side panel, as the
+ * `toolbarAction` setting says, and put "Open side panel" on its right-click
+ * menu. Does nothing where the browser has no side panel (Opera GX).
+ * @returns {Promise<void>}
+ */
+async function syncSidePanel() {
+  if (!hasSidePanel(chrome)) return;
+  const settings = await getSettings();
+  await applyToolbarAction(chrome, settings.toolbarAction);
+  await registerPanelMenu(chrome);
+}
+
+/**
+ * Open the side panel in a window. Called straight from a click or key event,
+ * with nothing awaited first: Chrome only opens the panel inside the gesture.
+ * @param {number|undefined} windowId The window to open it in.
+ * @returns {void}
+ */
+function openSidePanel(windowId) {
+  if (windowId == null) return;
+  chrome.sidePanel.open({ windowId }).catch((err) => console.warn("[Tabbit] side panel", err));
 }
 
 /**
@@ -413,7 +444,7 @@ function handleMessage(message, sender, sendResponse) {
     switch (message?.type) {
       case "SCROLL_POSITION": {
         // Sent by the injected reporter, so the tab id comes from the sender.
-        if (sender?.tab?.id != null) await saveScrollPosition(sender.tab.id, message.y);
+        if (sender?.tab?.id != null) await saveScrollPosition(sender.tab.id, message.y, Number.isFinite(message.pct) ? message.pct : null);
         sendResponse({ ok: true });
         break;
       }
@@ -451,6 +482,28 @@ function handleMessage(message, sender, sendResponse) {
 // Lifecycle and reminders.
 chrome.runtime.onInstalled.addListener(handleInstalled);
 chrome.runtime.onStartup.addListener(ensureMaintenance);
+
+// Side panel: the toolbar setting, the right-click item and the shortcut.
+if (hasSidePanel(chrome)) {
+  chrome.runtime.onStartup.addListener(syncSidePanel);
+  chrome.storage.onChanged.addListener((changes, area) => {
+    const change = area === "local" && changes[STORAGE_KEYS.SETTINGS];
+    if (change && change.oldValue?.toolbarAction !== change.newValue?.toolbarAction) {
+      applyToolbarAction(chrome, change.newValue?.toolbarAction);
+    }
+  });
+  chrome.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId === PANEL_MENU_ID) openSidePanel(tab?.windowId);
+  });
+  // The toolbar click only reaches here when the button has no popup, which
+  // is the side panel setting. Chrome opens the panel itself through
+  // openPanelOnActionClick; Brave doesn't always, so open it from the click.
+  chrome.action.onClicked.addListener((tab) => openSidePanel(tab?.windowId));
+}
+// The shortcut opens the side panel, or the popup where there is none (Opera GX).
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "open-side-panel") openFromShortcut(chrome, tab?.windowId);
+});
 chrome.alarms.onAlarm.addListener(handleAlarm);
 chrome.runtime.onMessage.addListener(handleMessage);
 

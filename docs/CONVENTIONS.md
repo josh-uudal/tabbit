@@ -42,7 +42,7 @@ The project is flat (no `src/` wrapper):
 
 | Thing | Style | Example |
 |---|---|---|
-| Variables, functions | `camelCase` | `getGroups`, `timeLeft` |
+| Variables, functions | `camelCase` | `getGroups`, `groupDeparture` |
 | Factory functions | `createX` | `createTabGroup` |
 | Constants / enums | `UPPER_SNAKE` | `STORAGE_KEYS`, `MODES` |
 | Classes (if any) | `PascalCase` | `PreviewStore` |
@@ -58,6 +58,8 @@ The project is flat (no `src/` wrapper):
   timing in a component.
 - **The UI never schedules alarms directly** — it sends a message and the
   service worker schedules/clears them.
+- **Deadline status and countdown strings come from `lib/departures.js`**
+  (`groupDeparture`, `paintDeparture`) — never computed per surface.
 - **Shared display formatting goes through `lib/format.js`** (`formatDate`,
   `relativeTime`, `hostOf`, `escapeHtml`, `safeHref`) — never a per-file copy.
 - **Domain data lives in `chrome.storage.local` / IndexedDB; cosmetic UI
@@ -76,22 +78,33 @@ both token files and they must be kept in sync.
   date picker) render dark; don't fight it with manual overrides.
 - **Mono font for data.** Numbers, dates, URLs, counts, and cache sizes use
   `var(--font-mono)` (or the `.mono` class). Everything else uses the UI font.
+  The one exception is the departure board: countdown tiles and status flaps
+  use `var(--font-display)` (Doto), and nothing else does.
 - **Contrast floors.** Text the user reads needs **4.5:1** against its surface;
   icons, borders, and decoration need **3:1**. On this palette that means:
   `--text-primary` / `--text-secondary` / `--text-tertiary` are all safe for
   words; **`--text-faint` is decoration only** (separators, placeholders,
   disabled marks) — never put a sentence, a label, or an empty state on it.
-  Accent-colored *text* uses `--accent-text`, not `--accent` (the fill color is
-  only 3.7:1 on a card). Check tinted backgrounds too: `--accent-soft` lifts the
-  surface, so text on a selected row needs to step up a level with it.
+  Amber is legible as text on its own (9.6:1 on a card), but words still use
+  `--accent-text` so the fill can change without dragging copy with it. Check
+  tinted backgrounds too: a lifted surface needs its text to step up a level.
+- **Amber means "act" or "boarding", nothing else.** Primary buttons, focus
+  rings, the ticked checkbox, drop indicators and the boarding flap use the
+  accent; progress, selection and calendar marks do not — on a departure
+  board, an amber bar reads as a status.
 - **Nothing below 10px.** Small type fails on contrast before it fails on size,
   and fixing the color of 9px text doesn't make it readable.
 - **Shared components live in `tokens.css`** (`.switch`, `.check`), not copied
   into each surface's stylesheet. A surface may override size, never behavior.
 - **Sentence case** for all labels and headings — never Title Case or ALL CAPS.
+  The one exception is visual: departure flaps and board column labels are
+  uppercased **in CSS** (`text-transform`); the markup stays sentence case, so
+  screen readers say the word rather than spelling out capitals.
+- **Font sizes come from the type scale** (`--text-2xs` … `--text-2xl` in
+  `tokens.css`) — never a raw px size in a surface's stylesheet.
 - **Thin line-style icons** only, sized explicitly (e.g. 13–16px). Inline SVG is
   fine; keep stroke widths light.
-- **Soft rounded corners, hairline borders.** Reach for the `--radius-*` and
+- **Tight corners, hairline borders.** Reach for the `--radius-*` and
   `--border` tokens rather than inventing values.
 - **Guard destructive actions.** Anything that loses data needs a safety net: a
   two-step confirm (delete group) or an undo toast (remove tab, merge

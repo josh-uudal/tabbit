@@ -42,18 +42,26 @@ body {
   border-bottom: 0.5px solid var(--border);
 }
 .brand { display: flex; align-items: center; gap: var(--space-2); }
-/* The icon already carries a dark rounded plate, so it needs no frame of its
-   own — only a matching corner radius so it doesn't read as a pasted-in sticker. */
-.brand-logo { width: 18px; height: 18px; flex: none; border-radius: 5px; display: block; }
-.brand-name { font-size: 14px; font-weight: 500; color: var(--text-primary); }
-.cache-total { font-size: 11px; color: var(--text-tertiary); }
+/* 15px is the T fitted to its 20px tile — a glyph size, not a text size. */
+.brand-mark {
+  width: 20px; height: 20px; flex: none; border-radius: var(--radius-sm);
+  display: grid; place-content: center;
+  background: var(--accent); color: var(--on-accent);
+  font-family: var(--font-display); font-weight: 900; font-size: 15px; line-height: 1;
+}
+.brand-clock {
+  font-family: var(--font-display); font-weight: 900; font-size: var(--text-lg);
+  color: var(--accent-text); letter-spacing: 0.04em; margin-left: var(--space-1);
+}
+.brand-name { font-size: var(--text-base); font-weight: 500; color: var(--text-primary); }
+.cache-total { font-size: var(--text-xs); color: var(--text-tertiary); }
 
-.section-label { font-size: 11px; color: var(--text-tertiary); letter-spacing: 0.04em; }
+.section-label { font-size: var(--text-xs); color: var(--text-tertiary); letter-spacing: 0.04em; }
 
 .view { padding: var(--space-3) var(--space-3) var(--space-4); }
 .btn-new {
   display: flex; align-items: center; gap: 6px;
-  font-family: var(--font-ui); font-size: 12px; font-weight: 500;
+  font-family: var(--font-ui); font-size: var(--text-sm); font-weight: 500;
   color: var(--accent-text); background: transparent;
   border: 0.5px solid var(--border-strong); border-radius: var(--radius-sm);
   padding: 5px 10px; cursor: pointer;
@@ -61,6 +69,8 @@ body {
 .btn-new:hover { background: var(--bg-card); }
 .btn-new-ghost { color: var(--text-secondary); }
 .btn-new-ghost:hover { color: var(--text-primary); }
+.btn-new-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn-new-primary:hover { background: var(--accent-dim); border-color: var(--accent-dim); color: var(--on-accent); }
 
 /* --- View control: one button, both axes in a popover ---
    The button states what you're looking at ("List · Minimal"); the popover
@@ -69,7 +79,7 @@ body {
 .view-wrap { position: relative; }
 .btn-view {
   display: flex; align-items: center; gap: 6px;
-  font-family: var(--font-ui); font-size: 11.5px; font-weight: 500;
+  font-family: var(--font-ui); font-size: var(--text-sm); font-weight: 500;
   color: var(--text-secondary);
   background: var(--bg-card); border: 0.5px solid var(--border-strong);
   border-radius: var(--radius-sm); padding: 5px 8px; cursor: pointer;
@@ -90,9 +100,12 @@ body {
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
 .view-pop[hidden] { display: none; }
+/* display:flex on the options would otherwise beat [hidden] — the Rows section
+   hides itself outside the board layout. */
+.view-pop [hidden] { display: none; }
 .view-pop-label {
   display: block;
-  font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase;
+  font-size: var(--text-2xs); letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--text-tertiary); padding: 6px 8px 4px;
 }
 .view-pop-divider { height: 0.5px; background: var(--border); margin: 4px 6px; }
@@ -107,55 +120,135 @@ body {
 .view-opt > svg:first-child { flex: none; color: var(--text-tertiary); }
 .view-opt.is-active > svg:first-child { color: var(--accent-text); }
 .view-opt-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
-.view-opt-text b { font-size: 12.5px; font-weight: 500; }
-.view-opt-text em { font-size: 10.5px; font-style: normal; color: var(--text-tertiary); }
+.view-opt-text b { font-size: var(--text-md); font-weight: 500; }
+.view-opt-text em { font-size: var(--text-xs); font-style: normal; color: var(--text-tertiary); }
 .view-opt-tick { flex: none; color: var(--accent-text); visibility: hidden; }
 .view-opt.is-active .view-opt-tick { visibility: visible; }
 
-/* --- Group card (list view) --- */
-.group {
-  background: var(--bg-surface);
-  border: 0.5px solid var(--border);
-  border-radius: var(--radius-lg);
-  margin-bottom: var(--space-2);
-  overflow: hidden;
+/* --- Departure board (list layout) ---
+   One row per group on a shared grid: time | name + what's next | tabs. The
+   heads sit on the same columns, so the board reads as a timetable. */
+.board-head,
+.dep-row-head {
+  display: grid; grid-template-columns: 84px minmax(0, 1fr) 44px;
+  align-items: center; column-gap: var(--space-3);
+  padding: 0 var(--space-3);
 }
-.group-top {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-3) var(--space-2);
+.board-head {
+  height: 26px;
+  font-family: var(--font-mono); font-size: var(--text-2xs);
+  letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-tertiary);
+  border-bottom: 0.5px solid var(--border);
 }
-.group-id { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.group-color { width: 10px; height: 10px; border-radius: 3px; flex: none; }
-.group-name {
-  font-size: 13px; font-weight: 500; color: var(--text-primary);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  cursor: pointer; border-radius: var(--radius-sm); padding: 1px 4px; margin-left: -4px;
-}
-.group-name:hover { background: var(--bg-card); text-decoration: underline; }
-.group-badge {
-  font-size: 11px; color: var(--text-tertiary); background: var(--bg-card);
-  padding: 2px 8px; border-radius: var(--radius-sm); flex: none;
-}
-.group-right { display: flex; align-items: center; gap: 6px; flex: none; }
-.group-deadline { font-size: 11px; }
+.board-head-status { display: none; }
+.dep-row + .board-head { margin-top: var(--space-4); }
 
-/* The per-group actions are hover furniture: five icons per card, times every
-   group in the list, is a wall of buttons nobody is reading. They keep their
-   width while hidden, so revealing them never shifts the deadline sideways —
-   and pointer-events go with the opacity, so a resting card has no invisible
-   click targets sitting on it. Keyboard users get them via :focus-within. */
+.dep-row { position: relative; border-bottom: 0.5px solid var(--border); }
+.dep-row:hover, .dep-row.is-open { background: var(--bg-surface); }
+.dep-row-head { position: relative; padding-top: 10px; padding-bottom: 10px; }
+
+.dep-row-time { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dep-row-clock {
+  font-family: var(--font-display); font-weight: 900; font-size: var(--text-xl);
+  line-height: 1; white-space: nowrap; color: var(--dep-color, var(--text-secondary));
+}
+/* paintDeparture marks the clock .dep-short (mono); on the board it is a board. */
+.dep-row-clock.dep-short { font-family: var(--font-display); font-weight: 900; }
+.dep-visit { color: var(--text-secondary); }
+.dep-visit[data-kind="never"] { color: var(--text-tertiary); }
+.dep-visit[data-kind="idle"] { color: var(--status-idle); }
+/* Status under the clock is a word, not a flap: the clock already carries the
+   colour, and a filled flap on every row would be a wall of badges. */
+.dep-row-time .dep-flap,
+.dep-visit-status {
+  font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 600;
+  letter-spacing: 0.1em; text-transform: uppercase;
+  padding: 0; border: 0; background: none; line-height: 1.2;
+  color: var(--dep-color);
+}
+.dep-row-time .dep-flap[data-kind="ontime"],
+.dep-row-time .dep-flap[data-kind="departed"] { color: var(--status-ontime); }
+.dep-row-time .dep-flap[data-kind="none"] { color: var(--text-tertiary); }
+.dep-visit-status { color: var(--status-idle); }
+.dep-visit-status:empty { display: none; }
+
+.row-toggle {
+  display: grid; grid-template-columns: 12px 4px minmax(0, 1fr);
+  align-items: center; column-gap: var(--space-2); row-gap: 4px;
+  min-width: 0; padding: 2px 0; margin: 0;
+  background: transparent; border: 0; border-radius: var(--radius-sm);
+  font-family: var(--font-ui); color: var(--text-primary);
+  text-align: left; cursor: pointer;
+}
+.row-toggle:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.row-chevron { color: var(--text-tertiary); transition: transform 0.15s ease; }
+.dep-row.is-open .row-chevron { transform: rotate(90deg); }
+.row-bar { width: 4px; height: 14px; border-radius: 1px; }
+.row-name {
+  font-size: var(--text-base); font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.row-next {
+  grid-column: 3; font-size: var(--text-sm); color: var(--text-tertiary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.row-count { font-size: var(--text-xs); color: var(--text-secondary); text-align: right; }
+
+/* The per-group actions are hover furniture: five icons on every row is a wall
+   of buttons nobody is reading. They float over the row's right edge, on the
+   row's own background, so revealing them moves nothing — and pointer-events
+   go with the opacity, so a resting row has no invisible click targets.
+   Keyboard users get them via :focus-within. An unfolded row has no tray:
+   its actions sit at the end of its button bar instead (.row-icons). */
 .group-actions {
-  display: flex; align-items: center; gap: 6px; flex: none;
+  position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; gap: 2px; padding-left: var(--space-3);
+  background: var(--bg-surface);
   opacity: 0; pointer-events: none;
   transition: opacity 0.12s ease;
 }
 .group:hover .group-actions,
 .group:focus-within .group-actions { opacity: 1; pointer-events: auto; }
-.caret { transition: transform 0.15s ease; }
-.group:not(.is-open) .caret { transform: rotate(-90deg); }
 .group.is-archived { opacity: 0.72; }
 .group.is-archived:hover { opacity: 1; }
+
+.dep-row-body { padding: 0 var(--space-3) var(--space-3) calc(84px + var(--space-3) * 2); }
+.dep-row-body .group-tablist { padding: 0; }
+.dep-row-bar { display: flex; align-items: center; gap: 6px; margin-top: var(--space-2); }
+.row-icons { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.row-btn {
+  height: 28px; padding: 0 10px; border-radius: var(--radius-md);
+  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  font-family: var(--font-ui); font-size: var(--text-sm); color: var(--text-primary);
+  cursor: pointer;
+}
+.row-btn:hover { background: var(--bg-hover); }
+.row-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.row-btn-primary:hover { background: var(--accent-dim); border-color: var(--accent-dim); }
+/* Follow is a toggle, not an action: quiet when off, tinted when on. Never the
+   solid amber of a primary — that means "do this now". */
+.row-follow { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+.row-follow svg { flex: none; }
+.row-follow.is-on { background: var(--accent-soft); border-color: var(--accent-dim); color: var(--accent-text); }
+.row-follow.is-on:hover { background: var(--accent-soft); filter: brightness(1.15); }
+
+/* Compact rows: one line, status in its own column on the right. The time
+   column's children join the row grid directly (display: contents). */
+#groups.is-compact-rows .board-head,
+#groups.is-compact-rows .dep-row-head { grid-template-columns: 64px minmax(0, 1fr) 44px 92px; }
+#groups.is-compact-rows .board-head-status { display: block; }
+#groups.is-compact-rows .dep-row-head { padding-top: 5px; padding-bottom: 5px; }
+#groups.is-compact-rows .dep-row-time { display: contents; }
+#groups.is-compact-rows .dep-row-clock { grid-column: 1; grid-row: 1; font-size: var(--text-md); }
+#groups.is-compact-rows .row-toggle { grid-column: 2; grid-row: 1; }
+#groups.is-compact-rows .row-count { grid-column: 3; grid-row: 1; }
+#groups.is-compact-rows .dep-row-status { grid-column: 4; grid-row: 1; }
+#groups.is-compact-rows .row-next { display: none; }
+#groups.is-compact-rows .row-name { font-size: var(--text-md); font-weight: 500; }
+#groups.is-compact-rows .dep-row-body { padding-left: calc(64px + var(--space-3) * 2); }
+
+/* Kept for the switcher's head, which still shows a colour square. */
+.group-color { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 
 /* The tab rows inside a card — list view always shows them dense, since that
    is the whole point of the layout. At 560px two columns of rows fit, which
@@ -166,10 +259,6 @@ body {
   gap: 1px var(--space-3);
 }
 
-.tone-success { color: var(--success); }
-.tone-warning { color: var(--warning); }
-.tone-danger  { color: var(--danger); }
-.tone-muted   { color: var(--text-tertiary); }
 
 .icon-btn {
   display: flex; align-items: center; justify-content: center;
@@ -182,8 +271,8 @@ body {
 
 /* --- Empty state --- */
 .empty { text-align: center; padding: var(--space-6) var(--space-4); }
-.empty p { font-size: 13px; color: var(--text-secondary); }
-.empty-sub { font-size: 12px; color: var(--text-tertiary); margin-top: 4px; }
+.empty p { font-size: var(--text-md); color: var(--text-secondary); }
+.empty-sub { font-size: var(--text-sm); color: var(--text-tertiary); margin-top: 4px; }
 /* The empty state is the only place a first-run user is offered a group, so
    the button is the primary thing in it — the copy underneath explains the
    consequence (tabs close) rather than naming a control. */
@@ -209,30 +298,27 @@ body {
 .field { display: block; margin-bottom: var(--space-4); }
 .field-row { display: flex; gap: var(--space-3); margin-bottom: var(--space-4); }
 .field-row .field { flex: 1; margin-bottom: 0; }
-.field-label { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
+.field-label { display: block; font-size: var(--text-sm); color: var(--text-secondary); margin-bottom: 6px; }
 .optional { color: var(--text-faint); }
 .tabs-label { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
 .btn-link {
-  font-family: var(--font-ui); font-size: 11.5px; color: var(--accent-text);
+  font-family: var(--font-ui); font-size: var(--text-sm); color: var(--accent-text);
   background: none; border: none; padding: 0; cursor: pointer;
 }
 .btn-link:hover { text-decoration: underline; }
-/* Armed "close these tabs" state, matching the detail page's two-step delete. */
-.btn-primary.is-armed { background: var(--danger); }
-.btn-primary.is-armed:hover { background: var(--danger); filter: brightness(1.08); }
 
 /* Follow-navigation opt-in */
 .follow-row { display: flex; align-items: flex-start; gap: var(--space-3); cursor: pointer; }
 .follow-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.follow-label { font-size: 12px; color: var(--text-secondary); }
+.follow-label { font-size: var(--text-sm); color: var(--text-secondary); }
 /* Explanatory copy, not decoration — needs to stay readable. */
-.follow-desc { font-size: 11px; line-height: 1.5; color: var(--text-tertiary); }
+.follow-desc { font-size: var(--text-xs); line-height: 1.5; color: var(--text-tertiary); }
 .follow-row .switch { margin-top: 2px; }
 
 input[type="text"],
 input[type="number"],
 input[type="datetime-local"] {
-  width: 100%; font-family: var(--font-ui); font-size: 13px; color: var(--text-primary);
+  width: 100%; font-family: var(--font-ui); font-size: var(--text-md); color: var(--text-primary);
   background: var(--bg-card); border: 0.5px solid var(--border-strong);
   border-radius: var(--radius-md); padding: 9px 11px;
 }
@@ -270,7 +356,7 @@ input::placeholder { color: var(--text-faint); }
 .stepper-btn:disabled { color: var(--text-faint); cursor: not-allowed; }
 .stepper-val {
   width: 40px; box-sizing: border-box;
-  text-align: center; font-size: 13px; color: var(--text-primary);
+  text-align: center; font-size: var(--text-md); color: var(--text-primary);
   background: transparent; border: none;
   border-left: 0.5px solid var(--border); border-right: 0.5px solid var(--border);
   padding: 9px 0; cursor: default;
@@ -282,7 +368,7 @@ input::placeholder { color: var(--text-faint); }
 
 .toggle { display: flex; gap: 4px; }
 .toggle-opt {
-  flex: 1; font-family: var(--font-ui); font-size: 12px; color: var(--text-tertiary);
+  flex: 1; font-family: var(--font-ui); font-size: var(--text-sm); color: var(--text-tertiary);
   background: var(--bg-card); border: 0.5px solid var(--border);
   border-radius: var(--radius-sm); padding: 7px 10px; cursor: pointer;
 }
@@ -293,7 +379,7 @@ input::placeholder { color: var(--text-faint); }
 .toggle-modes { flex-direction: column; gap: 4px; }
 .toggle-modes .toggle-opt {
   display: flex; align-items: center; gap: 8px;
-  text-align: left; padding: 9px 11px; font-size: 12px;
+  text-align: left; padding: 9px 11px; font-size: var(--text-sm);
   overflow: hidden; text-overflow: ellipsis;
 }
 .toggle-modes .toggle-opt::before {
@@ -315,12 +401,12 @@ input::placeholder { color: var(--text-faint); }
 .tab-row:hover { background: var(--bg-card); }
 .tab-row input { accent-color: var(--accent); flex: none; }
 .tab-row img { width: 14px; height: 14px; flex: none; }
-.tab-row span { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tab-row-empty { font-size: 12px; color: var(--text-tertiary); cursor: default; justify-content: center; padding: var(--space-4); }
+.tab-row span { font-size: var(--text-sm); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab-row-empty { font-size: var(--text-sm); color: var(--text-tertiary); cursor: default; justify-content: center; padding: var(--space-4); }
 
 .actions { display: flex; gap: var(--space-2); margin-top: var(--space-5); }
 .btn-ghost, .btn-primary {
-  flex: 1; font-family: var(--font-ui); font-size: 13px; font-weight: 500;
+  flex: 1; font-family: var(--font-ui); font-size: var(--text-md); font-weight: 500;
   padding: 10px; border-radius: var(--radius-md); cursor: pointer;
 }
 .btn-ghost { background: var(--bg-card); border: 0.5px solid var(--border-strong); color: var(--text-secondary); }
@@ -340,19 +426,20 @@ input::placeholder { color: var(--text-faint); }
   padding: 0 var(--space-1) var(--space-3);
 }
 .filter-chip {
-  font-family: var(--font-ui); font-size: 11px; color: var(--text-secondary);
+  font-family: var(--font-ui); font-size: var(--text-xs); color: var(--text-secondary);
   background: var(--bg-card); border: 0.5px solid var(--border-strong);
   border-radius: 999px; padding: 3px 10px; cursor: pointer;
 }
 .filter-chip:hover { background: var(--bg-hover); color: var(--text-primary); }
+/* Selected, not amber: amber means "act" or "boarding" on this board. */
 .filter-chip.is-active {
-  color: var(--on-accent); background: var(--accent); border-color: var(--accent);
+  color: var(--text-primary); background: var(--bg-hover); border-color: var(--text-tertiary);
 }
 
 /* --- Tags on a group card --- */
 .group-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
 .group-tag {
-  font-size: 10px !important; color: var(--accent-text) !important;
+  font-size: var(--text-2xs) !important; color: var(--accent-text) !important;
   background: var(--accent-soft); border-radius: var(--radius-sm);
   padding: 1px 6px;
 }
@@ -369,7 +456,7 @@ input::placeholder { color: var(--text-faint); }
 .archived-chevron { transition: transform 0.15s ease; flex: none; }
 .archived-head.is-open .archived-chevron { transform: rotate(90deg); }
 #archived-count {
-  font-size: 10px; color: var(--text-tertiary);
+  font-size: var(--text-2xs); color: var(--text-tertiary);
   background: var(--bg-card); border-radius: 999px; padding: 1px 7px;
 }
 .archived-chips { padding-top: 0; }
@@ -380,17 +467,14 @@ input::placeholder { color: var(--text-faint); }
   display: flex; align-items: center; gap: 7px;
   background: var(--bg-card); border: 0.5px solid var(--border-strong);
   border-radius: var(--radius-md); padding: 7px 10px; cursor: pointer;
-  font-family: var(--font-ui); font-size: 12px; font-weight: 500; color: var(--text-secondary);
+  font-family: var(--font-ui); font-size: var(--text-sm); font-weight: 500; color: var(--text-secondary);
 }
 .sw-chip:hover { background: var(--bg-hover); color: var(--text-primary); }
 .sw-chip.is-active { border-color: var(--accent); background: var(--accent-soft); color: var(--text-primary); }
 .sw-chip-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 .sw-chip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
-.sw-chip-count { font-size: 10.5px; color: var(--text-tertiary); flex: none; }
+.sw-chip-count { font-size: var(--text-xs); color: var(--text-tertiary); flex: none; }
 .sw-chip.is-active .sw-chip-count { color: var(--text-secondary); }
-/* Trailing "+" chip — square, icon-only, for creating a new group. */
-.sw-chip-add { padding: 7px 9px; color: var(--text-tertiary); }
-.sw-chip-add svg { display: block; }
 
 .sw-panel { background: var(--bg-surface); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); }
 .sw-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
@@ -398,21 +482,21 @@ input::placeholder { color: var(--text-faint); }
    isn't crammed with name + badges + stats + buttons all at once. */
 .sw-head-id { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .sw-head-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.sw-head-name { font-size: 15px; font-weight: 500; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sw-head-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-tertiary); }
+.sw-head-name { font-size: var(--text-lg); font-weight: 500; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sw-head-meta { display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--text-tertiary); }
 .sw-head-sep { color: var(--text-faint); }
 .sw-head-done { color: var(--text-tertiary); }
 .sw-head-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 .sw-expand {
   display: flex; align-items: center; gap: 6px; flex: none;
-  font-family: var(--font-ui); font-size: 12px; font-weight: 500; color: var(--text-secondary);
+  font-family: var(--font-ui); font-size: var(--text-sm); font-weight: 500; color: var(--text-secondary);
   background: var(--bg-card); border: 0.5px solid var(--border-strong);
   border-radius: var(--radius-sm); padding: 6px 10px; cursor: pointer;
 }
 .sw-expand:hover { background: var(--bg-hover); color: var(--text-primary); }
 
 .sw-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); }
-.sw-tiles-empty { grid-column: 1 / -1; font-size: 12px; color: var(--text-tertiary); padding: var(--space-3); }
+.sw-tiles-empty { grid-column: 1 / -1; font-size: var(--text-sm); color: var(--text-tertiary); padding: var(--space-3); }
 .sw-tile {
   background: var(--bg-card); border: 0.5px solid var(--border);
   border-radius: var(--radius-md); overflow: hidden; cursor: pointer;
@@ -430,11 +514,11 @@ input::placeholder { color: var(--text-faint); }
   background: rgba(13, 13, 13, 0.82); border-radius: var(--radius-sm); padding: 3px 7px;
 }
 .sw-tile-chip img { width: 13px; height: 13px; flex: none; }
-.sw-tile-chip span { font-size: 10.5px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sw-tile-chip span { font-size: var(--text-xs); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sw-tile-info { padding: var(--space-3); }
-.sw-tile-title { font-size: 12.5px; font-weight: 500; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
+.sw-tile-title { font-size: var(--text-md); font-weight: 500; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
 .sw-tile.done .sw-tile-title { text-decoration: line-through; }
-.sw-tile-meta { font-size: 11px; color: var(--text-tertiary); }
+.sw-tile-meta { font-size: var(--text-xs); color: var(--text-tertiary); }
 
 /* Compact previews: a dense, borderless list of short favicon + title rows
    instead of the image-thumbnail grid (no card chrome, just a hover highlight). */
@@ -454,7 +538,7 @@ input::placeholder { color: var(--text-faint); }
 }
 .sw-tile-compact .sw-tile-cfav-fallback { color: var(--text-tertiary); }
 .sw-tile-compact .sw-tile-info { padding: 0; min-width: 0; flex: 1; }
-.sw-tile-compact .sw-tile-title { font-size: 12.5px; margin-bottom: 0; }
+.sw-tile-compact .sw-tile-title { font-size: var(--text-md); margin-bottom: 0; }
 .sw-tile-compact .sw-tile-meta {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -475,12 +559,91 @@ input::placeholder { color: var(--text-faint); }
 .sw-done-head:hover { color: var(--text-secondary); }
 .sw-done-chevron { transition: transform 0.15s ease; flex: none; }
 .sw-done.is-collapsed .sw-done-chevron { transform: rotate(-90deg); }
-.sw-done-label { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+.sw-done-label { font-size: var(--text-xs); letter-spacing: 0.06em; text-transform: uppercase; }
 .sw-done-count {
-  margin-left: auto; font-size: 11px; color: var(--text-primary);
+  margin-left: auto; font-size: var(--text-xs); color: var(--text-primary);
   background: var(--bg-hover); border: 0.5px solid var(--border-strong);
   border-radius: 999px; padding: 1px 8px;
 }
 .sw-done-body { margin-top: var(--space-1); }
 .sw-done.is-collapsed .sw-done-body { display: none; }
 
+
+/* --- Opening a tab: press, sweep, "Opened" ---------------------------------
+   A tile answers a click three ways: it presses in while the mouse is down, a
+   wash in the group's colour crosses it, and its meta line becomes "Opened" for
+   a moment. --group-color is set per tile; --opened-elapsed is a negative
+   delay, so a repaint mid-flash carries on from where it was instead of
+   starting over. */
+.sw-tile { position: relative; transition: border-color 0.12s ease, transform 0.08s ease; }
+.sw-tile:active { transform: scale(0.97); }
+.sw-tile img { -webkit-user-drag: none; }
+.sw-tile::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--group-color) 38%, transparent), transparent);
+}
+.sw-tile.is-opened { border-color: var(--group-color); }
+.sw-tile.is-opened::after { animation: tile-sweep 0.45s ease-out var(--opened-elapsed, 0ms) both; }
+@keyframes tile-sweep {
+  0%   { opacity: 1; transform: translateX(-100%); }
+  100% { opacity: 0; transform: translateX(100%); }
+}
+.meta-opened { display: none; font-weight: 600; color: color-mix(in srgb, var(--group-color) 65%, white); }
+.sw-tile.is-opened .meta-text { display: none; }
+.sw-tile.is-opened .meta-opened { display: inline; }
+/* Minimal rows hide their meta line, so the tag takes its place beside the title. */
+.sw-tiles.is-minimal .sw-tile.is-opened .sw-tile-meta { display: block; }
+.sw-tiles.is-minimal .sw-tile-info { display: flex; align-items: baseline; gap: var(--space-2); }
+.sw-tiles.is-minimal .sw-tile-title { min-width: 0; }
+.sw-tiles.is-minimal .sw-tile-meta { flex: none; }
+@media (prefers-reduced-motion: reduce) {
+  .sw-tile, .sw-tile:active { transition: none; transform: none; }
+  .sw-tile.is-opened::after { animation: none; }
+}
+
+/* --- Dragging a tile out ---------------------------------------------------- */
+.sw-tile.is-dragging { opacity: 0.4; }
+.trash-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 61;
+  display: flex; align-items: center; justify-content: center; gap: var(--space-2);
+  padding: 14px 18px;
+  background: var(--bg-hover); border-top: 1px dashed var(--danger);
+  font-size: var(--text-sm); color: var(--text-secondary);
+  animation: trash-in 0.16s ease-out;
+}
+.trash-bar[hidden] { display: none; }
+.trash-bar > * { pointer-events: none; }
+.trash-bar.is-drop-target { background: var(--danger); border-top-style: solid; color: var(--on-accent); }
+@keyframes trash-in { from { transform: translateY(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .trash-bar { animation: none; } }
+
+/* --- Toast: transient confirmation with an optional Undo --- */
+/* Docked over the header, not the bottom: the bottom is where the tabs you'd
+   pick next are, and where the drag-to-remove bar lives. */
+.toast {
+  position: fixed; left: 50%; top: 8px; transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  display: flex; align-items: center; gap: var(--space-3); white-space: nowrap;
+  animation: toast-in 0.16s ease-out;
+  background: var(--bg-hover); border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-md); padding: 10px 12px 10px 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: var(--text-sm); color: var(--text-primary); z-index: 60;
+}
+.toast[hidden] { display: none; }
+.toast-action {
+  font-family: var(--font-ui); font-size: var(--text-sm); font-weight: 500;
+  color: var(--accent-text); background: transparent; border: none;
+  padding: 2px 4px; cursor: pointer;
+}
+.toast-action:hover { color: var(--accent); text-decoration: underline; }
+.toast-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.toast-close {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  width: 22px; height: 22px; margin-left: -4px; padding: 0;
+  color: var(--text-tertiary); background: transparent; border: none;
+  border-radius: var(--radius-sm); cursor: pointer;
+}
+.toast-close:hover { background: var(--bg-card); color: var(--text-primary); }
+@keyframes toast-in { from { transform: translate(-50%, -8px); opacity: 0; } to { transform: translateX(-50%); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
