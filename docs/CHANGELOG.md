@@ -34,11 +34,11 @@ uses [Semantic Versioning](https://semver.org/).
   *Archived* beside its name. Every menu works from the keyboard: the arrow
   keys move through it, and Esc closes it and puts you back where you were.
 - **Drag to act.** In the side panel, drag a tab's icon (or tree line) or a
-  whole group by its name, and a bar appears at the bottom with *Done*,
-  *Archive* and *Delete*. A tab can be ticked off or removed; a group can be
-  archived (or restored) or deleted. Areas that don't fit what you're
-  dragging are greyed out. The popup's tab tiles drag to the same bar, which
-  replaces its old *Drop here to remove* bar.
+  whole group by its name, and a small bar opens right under it (or over it,
+  near the bottom), so the drop is a short move. A tab offers *Done* and
+  *Delete*; a group offers *Archive* (or *Restore*) and *Delete*. The popup's
+  tab tiles drag to the same bar, which replaces its old *Drop here to
+  remove* bar.
 - **A tab menu in the side panel.** Right-click a tab's icon (or press the menu
   key on it) for *Open*, *Mark done* and *Remove from group*.
 - **Opening a tab answers back.** Clicking a tab tile presses it in, sweeps a
@@ -84,11 +84,12 @@ uses [Semantic Versioning](https://semver.org/).
   reported as `FAIL` instead of leaving the page on *ready*, and the board's
   progress-segment check looks at its own column, so the modal flows pass on a
   narrow window too.
-- **Toasts moved to the top, and can be closed.** In the popup and the detail
-  page the toast (*Tab removed*, *Undo* and friends) now drops in over the
-  header instead of sitting on top of the tabs at the bottom. It has an ×, and
-  Escape closes it too; closing early keeps the change, same as letting it run
-  out.
+- **Toasts no longer cover anything, and can be closed.** In the popup and
+  the side panel the toast (*Tab removed*, *Undo* and friends) is a strip
+  along the bottom edge, and the list makes room for it while it's up, so no
+  tab or button is ever hidden behind it. On the detail page it drops in over
+  the header. It has an ×, and Escape closes it too; closing early keeps the
+  change, same as letting it run out.
 - **The detail page's follow switch saves on its own.** The one in the settings
   panel now writes immediately and stays in step with the header chip, and
   *Save changes* no longer touches following — so saving other fields can't

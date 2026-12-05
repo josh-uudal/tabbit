@@ -30,8 +30,9 @@ import { ACTION_ICONS } from "../lib/group-actions.js";
  *   Open a group's full action menu (the same list as the popup and group page).
  * @property {(anchor: HTMLElement|{x: number, y: number}, group: object, tab: object) => void} tabMenu
  *   Open a tab's menu: open, mark done, remove.
- * @property {(item: object) => void} startDrag A tab or group started being
- *   dragged: show the Done · Archive · Delete bar for it.
+ * @property {(item: object, from: HTMLElement) => void} startDrag A tab or
+ *   group started being dragged from an element: show the Done · Archive ·
+ *   Delete bar for it, next to that element.
  * @property {() => void} endDrag The drag ended, dropped or not.
  */
 
@@ -443,7 +444,7 @@ function makeDraggable(el, item, text, ctx) {
     e.dataTransfer.setData("text/plain", text);
     // Dimmed a tick later: dimming now would put the dim in the drag image.
     setTimeout(() => el.classList.add("is-dragging"), 0);
-    ctx.startDrag(item());
+    ctx.startDrag(item(), el);
   });
   el.addEventListener("dragend", () => {
     el.classList.remove("is-dragging");

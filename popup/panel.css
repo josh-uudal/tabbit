@@ -8,6 +8,10 @@
 html:has(body[data-surface="panel"]),
 body[data-surface="panel"] { width: auto; min-width: 0; }
 body[data-surface="panel"] .app { width: auto; height: 100vh; max-height: none; }
+/* While a toast is up, the list ends where it starts (see .toast). */
+body[data-surface="panel"]:has(#p-toast:not([hidden])) .app {
+  height: calc(100vh - var(--toast-h)); max-height: none;
+}
 
 /* No motion in the panel: it sits beside the page all the time, so nothing in
    it slides, fades, flips or wipes. States still change, just instantly. This
