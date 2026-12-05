@@ -211,9 +211,9 @@
   </div>
 
   <!-- Shown only while a tab or a group is being dragged: drop it on Done,
-       Archive or Delete. Areas that don't apply to what's dragged are greyed
-       and refuse the drop. Fixed to the bottom edge, a sibling of .app
-       because .app scrolls. -->
+       Archive or Delete. Areas that don't apply to what's dragged are hidden
+       (a tab has no Archive, a group no Done). Opens right next to what's dragged (popup.js
+       places it); a sibling of .app because .app scrolls. -->
   <div id="p-drop" class="drop-bar" role="group" aria-label="Drop here to act on it" hidden>
     <div class="drop-zone" data-zone="done">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>

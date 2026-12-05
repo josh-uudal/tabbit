@@ -628,48 +628,57 @@ input::placeholder { color: var(--text-faint); }
 
 /* --- Dragging a tile out ---------------------------------------------------- */
 .sw-tile.is-dragging { opacity: 0.4; }
-/* The drop bar: three areas side by side, each lighting up in its own colour
-   while something it can take is over it. */
+/* The drop bar: a small strip of the areas that apply to what's dragged (a
+   tab gets Done and Delete, a group Archive and Delete), each lighting up in
+   its own colour while something is over it. It opens right under what's
+   being dragged, lined up with its left edge (popup.js places it; over it
+   when there's no room below), so the drop is a short move. */
 .drop-bar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 61;
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px;
-  background: var(--border-strong); border-top: 1px solid var(--border-strong);
-  animation: trash-in 0.16s ease-out;
+  position: fixed; left: 6px; bottom: 6px; z-index: 61;
+  display: flex; gap: 1px;
+  background: var(--border-strong); border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md); overflow: hidden;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  animation: trash-in 0.12s ease-out;
 }
+.drop-bar[style*="top"] { bottom: auto; }
 .drop-bar[hidden] { display: none; }
 .drop-zone {
   --zone: var(--danger);
   --on-zone: var(--on-status);
-  display: flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 14px 8px; min-width: 0;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  min-width: 84px; padding: 9px 12px;
   background: var(--bg-hover); color: var(--text-secondary);
-  font-size: var(--text-sm); white-space: nowrap;
+  font-size: var(--text-xs); white-space: nowrap;
 }
+.drop-zone[hidden] { display: none; }
+.drop-zone svg { width: 13px; height: 13px; flex: none; }
 .drop-zone[data-zone="done"] { --zone: var(--status-ontime); }
 .drop-zone[data-zone="archive"] { --zone: var(--accent); --on-zone: var(--on-accent); }
 .drop-zone > * { pointer-events: none; }
 .drop-zone .drop-label { overflow: hidden; text-overflow: ellipsis; }
-.drop-zone:not([aria-disabled="true"]) svg { color: var(--zone); }
+.drop-zone svg { color: var(--zone); }
 .drop-zone.is-drop-target { background: var(--zone); color: var(--on-zone); }
 .drop-zone.is-drop-target svg { color: inherit; }
-.drop-zone[aria-disabled="true"] { color: var(--text-faint); cursor: not-allowed; }
-.drop-zone[aria-disabled="true"] svg { opacity: 0.5; }
-@keyframes trash-in { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes trash-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .drop-bar { animation: none; } }
 
 /* --- Toast: transient confirmation with an optional Undo --- */
-/* Docked over the header, not the bottom: the bottom is where the tabs you'd
-   pick next are, and where the drag-to-remove bar lives. */
+/* A strip along the bottom edge that covers nothing: while it's up, the page
+   makes room for it (the popup grows, or its list gets shorter; the panel's
+   list gets shorter), so every tab and button stays visible and clickable. */
+:root { --toast-h: 40px; }
 .toast {
-  position: fixed; left: 50%; top: 8px; transform: translateX(-50%);
-  max-width: calc(100% - 24px);
+  position: fixed; left: 0; right: 0; bottom: 0; height: var(--toast-h);
+  box-sizing: border-box;
   display: flex; align-items: center; gap: var(--space-3); white-space: nowrap;
   animation: toast-in 0.16s ease-out;
-  background: var(--bg-hover); border: 0.5px solid var(--border-strong);
-  border-radius: var(--radius-md); padding: 10px 12px 10px 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  background: var(--bg-hover); border-top: 1px solid var(--border-strong);
+  padding: 0 8px 0 14px;
   font-size: var(--text-sm); color: var(--text-primary); z-index: 60;
 }
+body:has(#p-toast:not([hidden])) { padding-bottom: var(--toast-h); }
+body:has(#p-toast:not([hidden])) .app { max-height: calc(580px - var(--toast-h)); }
 .toast[hidden] { display: none; }
 .toast-action {
   font-family: var(--font-ui); font-size: var(--text-sm); font-weight: 500;
@@ -677,7 +686,7 @@ input::placeholder { color: var(--text-faint); }
   padding: 2px 4px; cursor: pointer;
 }
 .toast-action:hover { color: var(--accent); text-decoration: underline; }
-.toast-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.toast-msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .toast-close {
   display: flex; align-items: center; justify-content: center; flex: none;
   width: 22px; height: 22px; margin-left: -4px; padding: 0;
@@ -685,5 +694,5 @@ input::placeholder { color: var(--text-faint); }
   border-radius: var(--radius-sm); cursor: pointer;
 }
 .toast-close:hover { background: var(--bg-card); color: var(--text-primary); }
-@keyframes toast-in { from { transform: translate(-50%, -8px); opacity: 0; } to { transform: translateX(-50%); opacity: 1; } }
+@keyframes toast-in { from { transform: translateY(100%); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

@@ -419,6 +419,9 @@ export async function run(chrome) {
   T("right-clicking a tab icon opens the tab menu", menuLabels(), ["Open", wasDone ? "Mark not done" : "Mark done", "Remove from group"]);
   menuEl().querySelector('[data-action="done"]').click(); await wait(400);
   T("Mark done flips it", t1Done(), !wasDone);
+  T("the toast sits under the list, covering none of it",
+    $("p-toast").getBoundingClientRect().top >= document.querySelector(".app").getBoundingClientRect().bottom - 1, true);
+  T("along the bottom edge", Math.round($("p-toast").getBoundingClientRect().bottom), innerHeight);
   T("with an Undo", $("p-toast").querySelector(".toast-msg")?.textContent, wasDone ? "Marked not done" : "Marked done");
   $("p-toast").querySelector(".toast-action").click(); await wait(400);
   T("Undo flips it back", t1Done(), wasDone);
@@ -491,7 +494,7 @@ export async function run(chrome) {
   // --- drag a tab or a group onto the drop bar --------------------------------------
   const dropBar = $("p-drop");
   const zoneEl = (z) => dropBar.querySelector(`[data-zone="${z}"]`);
-  const zoneState = () => ["done", "archive", "delete"].map((z) => `${zoneEl(z).textContent.trim()}${zoneEl(z).getAttribute("aria-disabled") === "true" ? " (off)" : ""}`);
+  const zoneState = () => ["done", "archive", "delete"].filter((z) => !zoneEl(z).hidden).map((z) => zoneEl(z).textContent.trim());
   const start = (el, dt) => el.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
   const end = (el, dt) => el.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
   const dropOnZone = async (el, z) => {
@@ -514,9 +517,16 @@ export async function run(chrome) {
   const alphaTabsBefore = alpha().tabs.map((t) => `${t.id}:${t.done}`);
   const dtTab = new DataTransfer();
   start(alphaIcon(), dtTab);
-  T("dragging a tab shows the bar, Archive greyed", [dropBar.hidden, zoneState()],
-    [false, [alpha().tabs[0].done ? "Not done" : "Done", "Archive (off)", "Delete"]]);
+  T("dragging a tab shows the bar with only what a tab can do", [dropBar.hidden, zoneState()],
+    [false, [alpha().tabs[0].done ? "Not done" : "Done", "Delete"]]);
+  T("the bar is only as wide as its areas", dropBar.getBoundingClientRect().width < 260, true);
+  T("and lines up with the dragged icon",
+    Math.abs(dropBar.getBoundingClientRect().left - alphaIcon().getBoundingClientRect().left) <= 1, true);
   T("the bar doesn't animate in the panel", getComputedStyle(dropBar).animationName, "none");
+  const barGap = dropBar.getBoundingClientRect().top - alphaIcon().getBoundingClientRect().bottom;
+  T("it opens right under the dragged icon, not at the far bottom", barGap >= 0 && barGap <= 16, true);
+  T("and stays inside the panel",
+    [dropBar.getBoundingClientRect().left >= 0, dropBar.getBoundingClientRect().right <= innerWidth], [true, true]);
   T("starting a drag opens nothing", opened(), 0);
   end(alphaIcon(), dtTab);
   T("letting go elsewhere hides it", dropBar.hidden, true);
@@ -538,7 +548,7 @@ export async function run(chrome) {
 
   const dtGroup = new DataTransfer();
   start(groupName(), dtGroup);
-  T("dragging a group greys Done instead", zoneState(), ["Done (off)", "Archive", "Delete"]);
+  T("dragging a group offers Archive instead of Done", zoneState(), ["Archive", "Delete"]);
   end(groupName(), dtGroup);
   await dropOnZone(groupName(), "archive");
   T("dropping a group on Archive archives it", alpha().archived, true);
@@ -546,7 +556,7 @@ export async function run(chrome) {
   if (archHead().getAttribute("aria-expanded") !== "true") { archHead().click(); await wait(100); }
   const dtArch = new DataTransfer();
   start(groupName(), dtArch);
-  T("an archived group's Archive area says Restore", zoneState(), ["Done (off)", "Restore", "Delete"]);
+  T("an archived group's Archive area says Restore", zoneState(), ["Restore", "Delete"]);
   end(groupName(), dtArch);
   await dropOnZone(groupName(), "archive");
   T("dropping it there restores it", alpha().archived, false);
@@ -565,7 +575,7 @@ export async function run(chrome) {
     [treeTabEl?.draggable, document.querySelector('.pt-group[data-group-id="g-alpha"] .pt-toggle').draggable], [true, true]);
   const dtTree = new DataTransfer();
   start(treeTabEl, dtTree);
-  T("a tree tab drags as a tab", zoneEl("archive").getAttribute("aria-disabled"), "true");
+  T("a tree tab drags as a tab", zoneEl("archive").hidden, true);
   end(treeTabEl, dtTree);
   document.querySelector('[data-panel-layout="icons"]').click(); await wait(250);
 

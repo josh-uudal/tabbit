@@ -128,7 +128,7 @@ export async function run(chrome) {
   // --- drag a tile onto the drop bar ----------------------------------------------
   const bar = $("p-drop");
   const zone = (z) => bar.querySelector(`[data-zone="${z}"]`);
-  const zoneState = () => ["done", "archive", "delete"].map((z) => `${zone(z).textContent.trim()}${zone(z).getAttribute("aria-disabled") === "true" ? " (off)" : ""}`);
+  const zoneState = () => ["done", "archive", "delete"].filter((z) => !zone(z).hidden).map((z) => zone(z).textContent.trim());
   const dragTo = async (tile, z, dt = new DataTransfer()) => {
     tile.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
     zone(z).dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
@@ -141,9 +141,9 @@ export async function run(chrome) {
   tileOf("g-alpha", "t1").dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
   T("tiles are draggable", tileOf("g-alpha", "t1").draggable, true);
   T("a drag shows the drop bar", bar.hidden, false);
-  T("fixed to the popup's bottom edge",
-    [getComputedStyle(bar).position, getComputedStyle(bar).bottom], ["fixed", "0px"]);
-  T("a tab can be marked done or deleted, not archived", zoneState(), ["Done", "Archive (off)", "Delete"]);
+  const tileGap = bar.getBoundingClientRect().top - tileOf("g-alpha", "t1").getBoundingClientRect().bottom;
+  T("it opens right under the dragged tile", [getComputedStyle(bar).position, tileGap >= 0 && tileGap <= 16], ["fixed", true]);
+  T("a tab can be marked done or deleted, not archived", zoneState(), ["Done", "Delete"]);
   const archiveOver = new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt });
   zone("archive").dispatchEvent(archiveOver);
   T("the greyed area refuses it", [archiveOver.defaultPrevented, zone("archive").classList.contains("is-drop-target")], [false, false]);
@@ -157,7 +157,8 @@ export async function run(chrome) {
   T("the board repaints without it", tileOf("g-alpha", "t1"), null);
   T("the bar goes away", bar.hidden, true);
   T("a toast says so, with Undo", [$("p-toast").hidden, $("p-toast").textContent], [false, "Tab removedUndo"]);
-  T("up top, over the header — not covering the tabs", $("p-toast").getBoundingClientRect().top < 40, true);
+  T("docked at the bottom, under the list — covering none of it",
+    $("p-toast").getBoundingClientRect().top >= document.querySelector(".app").getBoundingClientRect().bottom - 1, true);
   T("with a way to close it", !!$("p-toast").querySelector('.toast-close[aria-label="Dismiss"]'), true);
   $("p-toast").querySelector(".toast-action").click();
   await wait(400);

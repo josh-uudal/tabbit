@@ -180,7 +180,7 @@ function panelContext() {
     removeTab: (groupId, tabId) => removeTabFromGroup(groupId, tabId),
     saveSettings: async (patch) => { settings = await updateSettings(patch); },
     groupMenu: (anchor, group) => openGroupMenu(anchor, group),
-    startDrag: (item) => startDrag(item),
+    startDrag: (item, from) => startDrag(item, from),
     endDrag: () => endDrag(),
     tabMenu: (anchor, group, tab) => openTabMenu(anchor, group, tab),
   };
@@ -1589,23 +1589,48 @@ function zoneTakes(zone, item) {
   return zone === "done" ? item.kind === "tab" : item.kind === "group";
 }
 
+/** Space between the drop bar and what's being dragged, and the window edge, in px. */
+const DROP_GAP = 6;
+
 /**
- * Start a drag: show the drop bar, labelled for what's dragged.
+ * Start a drag: show the drop bar, labelled for what's dragged, right next to
+ * it, so the drop is a short move rather than a trip to the window's far edge.
  * @param {DragItem} item What's dragged.
+ * @param {HTMLElement} [from] The element being dragged.
  * @returns {void}
  */
-function startDrag(item) {
+function startDrag(item, from) {
   dragItem = item;
   const bar = document.getElementById("p-drop");
   bar.querySelectorAll(".drop-zone").forEach((z) => {
-    const takes = zoneTakes(z.dataset.zone, item);
-    z.setAttribute("aria-disabled", String(!takes));
+    // Only what applies is offered: a tab has no Archive, a group no Done.
+    z.hidden = !zoneTakes(z.dataset.zone, item);
     z.classList.remove("is-drop-target");
     const label = z.querySelector(".drop-label");
     if (z.dataset.zone === "done") label.textContent = item.kind === "tab" && item.done ? "Not done" : "Done";
     if (z.dataset.zone === "archive") label.textContent = item.kind === "group" && item.archived ? "Restore" : "Archive";
   });
   bar.hidden = false;
+  placeDropBar(bar, from);
+}
+
+/**
+ * Put the drop bar just under the dragged element, its left edge lined up
+ * with the element's, or just over it when there's no room below. It never
+ * leaves the window. Without an element it sits in the bottom-left corner.
+ * @param {HTMLElement} bar The drop bar, already shown.
+ * @param {HTMLElement} [from] The dragged element.
+ * @returns {void}
+ */
+function placeDropBar(bar, from) {
+  if (!from) { bar.style.top = ""; bar.style.left = ""; return; }
+  const r = from.getBoundingClientRect();
+  const { offsetWidth: w, offsetHeight: h } = bar;
+  let top = r.bottom + DROP_GAP;
+  if (top + h > window.innerHeight - DROP_GAP) top = r.top - DROP_GAP - h;
+  const left = Math.min(r.left, window.innerWidth - w - DROP_GAP);
+  bar.style.top = `${Math.round(Math.max(DROP_GAP, top))}px`;
+  bar.style.left = `${Math.round(Math.max(DROP_GAP, left))}px`;
 }
 
 /**
@@ -1633,7 +1658,7 @@ function wireTileDrag(tile, group, tab) {
     e.dataTransfer.setData("text/plain", tab.url);
     // Dimmed a tick later: dimming now would put the dim in the drag image.
     setTimeout(() => tile.classList.add("is-dragging"), 0);
-    startDrag({ kind: "tab", groupId: group.id, tabId: tab.id, done: !!tab.done });
+    startDrag({ kind: "tab", groupId: group.id, tabId: tab.id, done: !!tab.done }, tile);
   });
   tile.addEventListener("dragend", () => {
     tile.classList.remove("is-dragging");
