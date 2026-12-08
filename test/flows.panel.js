@@ -97,22 +97,26 @@ export async function run(chrome) {
 
   // --- hover details line ---------------------------------------------------------
   const hoverBox = $("panel-hover");
-  const hoverText = () => [...hoverBox.children].filter((el) => !el.matches(".ph-fav")).map((el) => el.textContent).filter(Boolean);
+  const hoverText = () => [...hoverBox.querySelectorAll(".ph-hint, .ph-title, .ph-tag, .ph-meta")].map((el) => el.textContent);
+  // The second line ends in a relative time, which depends on when the test runs.
+  const hoverHead = () => hoverText().map((x) => x.split(" · ")[0]);
   const over = (el) => el.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
   T("the hover line shows in the panel", getComputedStyle(hoverBox).display, "flex");
   T("it starts with a hint", hoverText(), ["Hover for details · drag a tab or group to act on it"]);
   const lineHeight = hoverBox.offsetHeight;
   const listTop = $("groups").getBoundingClientRect().top;
   over(rowOf("g-alpha").querySelector('[data-tab-id="t1"]'));
-  T("hovering an icon shows its title, state and site", hoverText(), ["Chapter one", "Next", "example.com"]);
+  T("hovering an icon shows its title, state and site", hoverHead(), ["Chapter one", "Next", "example.com"]);
+  T("and when it was saved or last active, as in the popup", /· (Saved|Last active) /.test(hoverText()[2]), true);
   T("tabs carry no native tooltip, the line replaces it",
     [...document.querySelectorAll("#groups .pn-icon, #groups .pt-title")].filter((el) => el.title).length, 0);
   over(rowOf("g-alpha").querySelector('[data-tab-id="t2"]'));
   T("a done tab says so", hoverText().includes("Done"), true);
   over(rowOf("g-alpha").querySelector(".pn-name"));
-  T("hovering a group's name shows the group", hoverText(), ["Reading list", "1/2 done"]);
+  T("hovering a group's name shows the group", hoverHead(), ["Reading list", "1/2 done"]);
+  T("and when it departs", /· Departs in /.test(hoverText()[1]), true);
   over(rowOf("g-alpha").querySelector(".pn-icons"));
-  T("the gap between icons keeps what's shown", hoverText(), ["Reading list", "1/2 done"]);
+  T("the gap between icons keeps what's shown", hoverHead(), ["Reading list", "1/2 done"]);
   const long = "A very long page title ".repeat(12);
   await setGroups(groups().map((g) => g.id === "g-big"
     ? { ...g, tabs: g.tabs.map((t) => (t.id === "b5" ? { ...t, title: long } : t)) } : g));

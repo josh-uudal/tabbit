@@ -11,8 +11,8 @@
 
 import { GROUP_COLOR_HEX } from "../config/constants.js";
 import { nextUndoneTab } from "../lib/storage.js";
-import { hostOf, isSaveableUrl } from "../lib/format.js";
-import { paintDeparture, paintVisit, compareDepartures } from "../lib/departures.js";
+import { hostOf, isSaveableUrl, relativeTime } from "../lib/format.js";
+import { paintDeparture, paintVisit, compareDepartures, groupDeparture, visitStatus } from "../lib/departures.js";
 import { iconsPerRow, iconOverflow, filterGroups } from "../lib/sidepanel.js";
 import { ACTION_ICONS } from "../lib/group-actions.js";
 
@@ -259,26 +259,37 @@ function showHover(hit) {
     box.append(span("ph-hint", "Hover for details · drag a tab or group to act on it"));
     return;
   }
+  // Two lines, as in the popup's detailed rows: the name, then where and when.
+  const top = span("ph-top", "");
+  const text = span("ph-text", "");
   if (hit.t) {
     const { t } = hit;
     const fav = span("ph-fav", "");
     fav.appendChild(favOf(t));
     const title = span("ph-title", t.title || t.url);
     if (t.done) title.classList.add("is-done");
-    box.append(fav, title);
+    top.append(title);
     if (hit.isNext || t.done) {
       const tag = span("ph-tag", hit.isNext ? "Next" : "Done");
       tag.dataset.kind = hit.isNext ? "next" : "done";
-      box.append(tag);
+      top.append(tag);
     }
-    box.append(span("ph-meta", hostOf(t.url).replace(/^www\./, "")));
+    const active = t.lastOpenedAt ? `Last active ${relativeTime(t.lastOpenedAt)}` : `Saved ${relativeTime(t.addedAt)}`;
+    // A local file's source is usually its title too; printing both stutters.
+    const src = hostOf(t.url).replace(/^www\./, "");
+    text.append(top, span("ph-meta", src && src !== t.title ? `${src} · ${active}` : active));
+    box.append(fav, text);
     return;
   }
   const { g } = hit;
   const done = g.tabs.filter((t) => t.done).length;
   const n = g.tabs.length;
-  const count = g.deadline != null ? `${done}/${n} done` : `${n} ${n === 1 ? "tab" : "tabs"}`;
-  box.append(span("ph-sw", ""), span("ph-title", g.name), span("ph-meta", count));
+  const meta = g.deadline != null
+    ? `${done}/${n} done · ${groupDeparture(g).spoken}`
+    : `${n} ${n === 1 ? "tab" : "tabs"} · ${visitStatus(g.lastOpenedAt ?? null).spoken}`;
+  top.append(span("ph-title", g.name));
+  text.append(top, span("ph-meta", meta));
+  box.append(span("ph-sw", ""), text);
 }
 
 /**

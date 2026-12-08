@@ -100,7 +100,7 @@ body { min-height: 100vh; }
 .side-item:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
 .side-dot { width: 9px; height: 9px; border-radius: 3px; flex: none; }
 /* Fixed width, so names line up down the departures list. */
-.side-due { flex: none; width: 40px; font-size: var(--text-sm); }
+.side-due { flex: none; width: 56px; font-size: var(--text-sm); }
 .side-head + .side-item { margin-top: 2px; }
 .side-item + .side-head { margin-top: var(--space-4); }
 .side-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

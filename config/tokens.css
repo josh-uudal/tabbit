@@ -367,5 +367,18 @@ input[type="checkbox"].check:disabled { opacity: 0.4; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   .dep-tile.is-flip { animation: none; }
 }
+/* The timer circle before every countdown (paint() sets --dep-left, 0-100):
+   it drains clockwise as the deadline nears. The mask cuts the hole, so it
+   sits on any background. */
+.dep-short[data-dep-as]::before,
+.dep-tiles[data-dep-as]::before {
+  content: ""; flex: none; display: inline-block;
+  width: 0.9em; height: 0.9em; margin-right: 0.3em; vertical-align: -0.1em;
+  border-radius: 50%;
+  background: conic-gradient(var(--dep-ring, var(--dep-color)) calc(var(--dep-left, 0) * 1%), var(--border-strong) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 0.2em), #000 calc(100% - 0.2em + 0.5px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 0.2em), #000 calc(100% - 0.2em + 0.5px));
+}
+.dep[data-kind="ontime"] { --dep-ring: var(--status-ontime); }
 .dep-sep { width: 0.32em; text-align: center; color: var(--text-faint); }
 .dep-gap { width: 0.3em; }

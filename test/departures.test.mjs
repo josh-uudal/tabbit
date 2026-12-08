@@ -89,5 +89,21 @@ check("no deadline has no time", departureTime(null, "en-GB"), "No deadline");
 check("a deadline reads as a departure time",
   departureTime(Date.parse("2026-10-03T08:00:00"), "en-GB"), "Departs Sat 3 Oct, 08:00");
 
+// The timer circle: share of the run-up left, on --dep-left.
+{
+  const { paintDeparture } = await import("../lib/departures.js");
+  const ring = (group) => {
+    const props = {};
+    const el = { dataset: {}, style: { setProperty: (k, v) => { props[k] = v; } },
+      classList: { add() {} }, setAttribute() {}, replaceChildren() {}, textContent: "" };
+    paintDeparture(el, { tabs: [{ done: false }], createdAt: NOW - 3 * D, ...group }, "short", { now: NOW });
+    return props["--dep-left"];
+  };
+  check("ring: a quarter of the run-up left", ring({ deadline: NOW + D }), "25");
+  check("ring: a reset restarts the run-up", ring({ deadline: NOW + D, lastResetAt: NOW - D }), "50");
+  check("ring: overdue reads full", ring({ deadline: NOW - H }), "100");
+  check("ring: no deadline reads empty", ring({ deadline: null }), "0");
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

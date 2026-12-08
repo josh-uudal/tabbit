@@ -132,7 +132,9 @@ body[data-surface="panel"] #view-btn { display: none; }
   width: 20px; height: 20px; display: grid; place-items: center;
   border-radius: 4px; background: var(--g);
 }
-.pn-icon:hover { background: var(--border-strong); box-shadow: 0 0 0 2px var(--bg-hover); }
+/* The pointed-at icon gets a light ring, so it can't get lost in a full grid.
+   A ring, not a scale, so nothing around it moves. */
+.pn-icon:hover { background: var(--border-strong); box-shadow: 0 0 0 2px var(--text-secondary); z-index: 1; }
 .pn-icon.is-done { opacity: 0.3; }
 .pn-icon.is-done:hover { opacity: 0.7; }
 .pn-icon.is-next { outline: 1.5px solid var(--accent); outline-offset: 1px; }
@@ -235,7 +237,8 @@ body[data-surface="panel"] #panel-layout { display: inline-flex; }
   position: relative; display: flex; align-items: center; gap: 7px; height: 22px;
   padding: 0 var(--space-3) 0 30px; font-size: var(--text-sm);
 }
-.pt-tab:hover, .pt-tab:focus-within { background: var(--bg-hover); }
+/* The pointed-at row gets a stronger fill and a bar on its left edge. */
+.pt-tab:hover, .pt-tab:focus-within { background: var(--border-strong); box-shadow: inset 2px 0 0 var(--text-secondary); }
 .pt-tab.is-next { background: var(--accent-soft); }
 .pt-fav { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
 .pt-fav img, .pt-fav .pn-letter { width: 16px; height: 16px; font-size: 9px; }
@@ -320,26 +323,28 @@ body[data-surface="panel"] .panel-search { display: flex; }
 .pn-nomatch { margin: 0; padding: var(--space-5) var(--space-3); text-align: center; font-size: var(--text-sm); color: var(--text-tertiary); }
 
 /* ---- Hover details (header, second line) --------------------------------------
-   What the pointer (or keyboard focus) is on: a tab's icon, title and site, or
-   a group's name and count. One line of fixed height that never wraps, so
-   nothing below it moves; long titles end in an ellipsis. */
+   What the pointer (or keyboard focus) is on, laid out like the popup's
+   detailed rows: a tab's icon, title and state over its site and last visit,
+   or a group's name over its count and departure. A fixed height that never
+   wraps, so nothing below it moves; long text ends in an ellipsis. */
 body[data-surface="panel"] .header { flex-wrap: wrap; row-gap: 4px; }
 body[data-surface="panel"] .panel-hover { display: flex; }
 .panel-hover {
-  flex: 0 0 100%; min-width: 0; height: 20px; overflow: hidden;
-  align-items: center; gap: 6px; white-space: nowrap;
-  font-size: var(--text-xs); line-height: 20px; color: var(--text-tertiary);
+  flex: 0 0 100%; min-width: 0; height: 40px; overflow: hidden;
+  align-items: center; gap: 8px; white-space: nowrap;
+  font-size: var(--text-sm); color: var(--text-tertiary);
 }
-.ph-fav { flex: none; width: 14px; height: 14px; display: grid; place-items: center; }
-.ph-fav img, .ph-fav .pn-letter { width: 14px; height: 14px; font-size: 8px; border-radius: 3px; }
-.ph-sw { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--g); }
-.ph-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); }
+.ph-fav { flex: none; width: 20px; height: 20px; display: grid; place-items: center; }
+.ph-fav img, .ph-fav .pn-letter { width: 20px; height: 20px; font-size: 11px; border-radius: 4px; }
+.ph-sw { flex: none; width: 10px; height: 10px; margin: 0 5px; border-radius: 3px; background: var(--g); }
+.ph-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.ph-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ph-title {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  font-size: var(--text-base); font-weight: 500; line-height: 1.3; color: var(--text-primary);
+}
 .ph-title.is-done { color: var(--text-tertiary); text-decoration: line-through; }
-.ph-meta {
-  flex: none; max-width: 45%; margin-left: auto;
-  overflow: hidden; text-overflow: ellipsis;
-  font-family: var(--font-mono); font-size: var(--text-2xs);
-}
-.ph-tag { flex: none; font-size: 9px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.ph-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-sm); line-height: 1.3; }
+.ph-tag { flex: none; font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
 .ph-tag[data-kind="next"] { color: var(--accent-text); }
 .ph-tag[data-kind="done"] { color: var(--status-ontime); }
