@@ -7,6 +7,14 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **A timer circle beside every countdown.** It drains as the deadline nears,
+  goes full red once a group is late, and fills green when every tab is done.
+- **The tab under your pointer stands out.** In the popup and side panel, the
+  icon you're pointing at gets a light ring, and in the list a row gets a
+  brighter fill and a bar on its left edge, so it's easy to find in a long list.
+- **The side panel's details line shows more and is easier to read.** It is
+  two lines now, like the popup's detailed rows: a tab's title over its site and
+  when you last visited it, or a group's name over its progress and when it's due.
 - **Tabbit in the side panel.** Tabbit can sit in the browser's side panel,
   beside the page you're on, and stay open while you switch tabs. Choose it
   under *Settings → Toolbar button*, or right-click the Tabbit icon and pick
