@@ -352,7 +352,7 @@ The current direction is **Departures** — see
 - **Accent:** amber `#FFB000`, dark text on it. Actions and the "boarding"
   status only, so it isn't a group color.
 - **Surfaces:** warm black, layered — `#0B0A08` → `#15130F` → `#1C1915`.
-- **Type:** Geist for the UI, Geist Mono for numbers, dates, URLs, cache
+- **Type:** IBM Plex Sans for the UI, IBM Plex Mono for numbers, dates, URLs, cache
   sizes, Doto (dot matrix) for countdown tiles and status flaps. Sizes come
   from the `--text-*` scale.
 - **Status:** every group's departure status comes from `lib/departures.js`.

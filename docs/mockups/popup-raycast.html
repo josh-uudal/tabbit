@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tabbit popup: Raycast-style mockup (demo)</title>
+<!-- Style source: H:\Projects\_refs\awesome-design-md\design-md\raycast\DESIGN.md
+     Mockup only, made-up content. Fonts now map to Tabbit's IBM Plex files (Geist was removed). -->
+<style>
+/* ds-allow-hardcode:start: standalone mockup; values transcribed from the Raycast DESIGN.md, not Tabbit tokens */
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; src: url('../../assets/fonts/IBMPlexSans-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 500 700; src: url('../../assets/fonts/IBMPlexSans-SemiBold.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 100 900; src: url('../../assets/fonts/IBMPlexMono-Regular.woff2') format('woff2'); }
+
+:root {
+  color-scheme: dark;
+  /* Raycast surface ladder */
+  --canvas: #07080a; --surface: #0d0d0d; --elevated: #101111; --card: #121212;
+  --hairline: #242728; --hairline-strong: rgba(255,255,255,.16);
+  /* Raycast text. ash (#6a6b6c) is decoration only: 3.6:1 */
+  --ink: #f4f4f6; --body: #cdcdcd; --mute: #9c9c9d; --ash: #6a6b6c;
+  --primary: #fff; --on-primary: #000;
+  /* Selection: Raycast's #121212 is invisible on #0d0d0d, so this is brighter */
+  --selected: #232425;
+  --red: #ff6161; --red-soft: rgba(255,97,97,.15);
+  --green: #59d499; --green-soft: rgba(89,212,153,.15);
+  /* Tabbit group colors (config/constants.js) */
+  --g-blue: #5B9BFF; --g-cyan: #2FC1D3; --g-green: #59C96B; --g-pink: #F06BA8; --g-purple: #A78BFA;
+  --ui: 'IBM Plex Sans', system-ui, sans-serif; --mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh; background: var(--canvas); color: var(--ink);
+  font: 400 16px/1.5 var(--ui); font-feature-settings: "calt", "kern", "liga";
+  padding: 48px 16px;
+}
+main { max-width: 560px; margin: 0 auto; }
+.demo-note { font-size: 13px; color: var(--mute); margin: 0 0 12px; text-align: center; }
+.demo-note b { color: var(--body); font-weight: 500; }
+
+/* The popup is the palette card */
+.palette {
+  position: relative; width: 560px; max-width: 100%;
+  background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px;
+  overflow: hidden;
+}
+
+/* Search row */
+.search { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 18px; border-bottom: 1px solid var(--hairline); }
+.search svg { flex: none; color: var(--mute); }
+.search input {
+  flex: 1; min-width: 0; height: 44px; background: none; border: 0; outline: none;
+  font: 400 18px var(--ui); color: var(--ink);
+}
+.search input::placeholder { color: var(--mute); }
+.palette:has(.search input:focus-visible) { border-color: var(--hairline-strong); }
+.btn {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px;
+  font: 500 14px var(--ui); letter-spacing: .2px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--hairline-strong); background: transparent; color: var(--ink);
+}
+.btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.btn-primary:active { background: #e8e8e8; }
+
+/* List */
+.list { padding: 6px 8px 8px; max-height: 470px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--hairline-strong) transparent; }
+.section { font-size: 13px; font-weight: 500; color: var(--mute); padding: 12px 10px 6px; }
+.row {
+  display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 10px;
+  border-radius: 8px; cursor: pointer; outline: none;
+}
+.row.is-active { background: var(--selected); }
+.row:focus-visible { box-shadow: inset 0 0 0 2px var(--ink); }
+.tile {
+  flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c);
+}
+.name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta { font-size: 13px; color: var(--mute); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.badge { font-size: 12px; letter-spacing: .4px; padding: 2px 8px; border-radius: 4px; white-space: nowrap; }
+.badge-red { background: var(--red-soft); color: var(--red); }
+.badge-green { background: var(--green-soft); color: var(--green); }
+.badge-plain { background: var(--elevated); color: var(--body); border: 1px solid var(--hairline); }
+
+/* Tabs inside the open group */
+.tabs { margin: 2px 0 6px 40px; border-left: 1px solid var(--hairline); padding-left: 8px; }
+.tab { min-height: 36px; gap: 10px; font-size: 14px; color: var(--body); }
+.fav {
+  flex: none; width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center;
+  font: 600 11px var(--ui); color: var(--on-primary); background: var(--f);
+}
+.tab.done .name { color: var(--mute); text-decoration: line-through; text-decoration-color: var(--ash); }
+.check { flex: none; color: var(--green); }
+.next { font-size: 12px; color: var(--ink); background: var(--elevated); border: 1px solid var(--hairline-strong); padding: 1px 6px; border-radius: 4px; }
+
+/* Footer: Raycast's action bar */
+.footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  height: 48px; padding: 0 10px 0 16px; background: var(--elevated); border-top: 1px solid var(--hairline);
+  font-size: 13px; color: var(--mute);
+}
+.brand { display: flex; align-items: center; gap: 8px; color: var(--body); font-weight: 500; }
+.brand-mark { width: 18px; height: 18px; border-radius: 5px; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font: 800 12px var(--ui); }
+.hints { display: flex; align-items: center; gap: 4px; }
+.hint {
+  display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px;
+  background: none; border: 0; border-radius: 6px; font: 500 13px var(--ui); color: var(--ink); cursor: pointer;
+}
+.hint:focus-visible, .btn:focus-visible, .action:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.sep { width: 1px; height: 16px; background: var(--hairline-strong); }
+.key {
+  min-width: 22px; height: 22px; padding: 0 6px; border-radius: 4px; display: inline-grid; place-items: center;
+  font: 500 12px var(--ui); color: var(--body);
+  background: linear-gradient(180deg, #1c1d1f, #121314); border: 1px solid var(--hairline-strong);
+}
+
+/* Actions panel (Ctrl K) */
+.actions {
+  position: absolute; right: 10px; bottom: 56px; width: 268px; padding: 6px;
+  background: var(--card); border: 1px solid var(--hairline-strong); border-radius: 10px;
+}
+.actions[hidden] { display: none; }
+.actions-title { font-size: 12px; color: var(--mute); padding: 6px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.action {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 8px;
+  background: none; border: 0; border-radius: 6px; font: 400 14px var(--ui); color: var(--ink); cursor: pointer; text-align: left;
+}
+.action:first-of-type { background: var(--selected); }
+.action span:first-child { flex: 1; }
+.action.danger { color: var(--red); }
+.actions hr { border: 0; border-top: 1px solid var(--hairline); margin: 4px 2px; }
+
+@media (max-width: 480px) {
+  body { padding: 16px 8px; }
+  .search .btn span { display: none; }
+  .hint-label-long { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .row, .action { transition: background-color .12s ease; }
+}
+/* ds-allow-hardcode:end */
+</style>
+</head>
+<body>
+<main>
+  <p class="demo-note"><b>Demo</b> · Tabbit popup in the Raycast style · made-up groups</p>
+
+  <div class="palette">
+    <div class="search">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" placeholder="Search groups and tabs" aria-label="Search groups and tabs">
+      <button class="btn btn-primary" type="button" aria-label="Save window">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        <span>Save window</span>
+      </button>
+    </div>
+
+    <div class="list" role="listbox" aria-label="Groups">
+      <div class="section">Due soon</div>
+
+      <div class="row is-active" role="option" tabindex="0" aria-selected="true" aria-expanded="true" style="--c: var(--g-blue)">
+        <span class="tile"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+        <span class="name">Thesis: sources for chapter 3</span>
+        <span class="meta">2 of 5</span>
+        <span class="badge badge-red">Overdue</span>
+      </div>
+      <div class="tabs">
+        <div class="row tab done" style="--f:#e0e0e0"><span class="fav">W</span><span class="name">Urban heat islands: an overview</span><svg class="check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-label="Done"><path d="m5 12 5 5 9-10"/></svg></div>
+        <div class="row tab done" style="--f:#9ad0ff"><span class="fav">J</span><span class="name">Journal of Example Studies, vol. 12: street trees and surface temperature</span><svg class="check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-label="Done"><path d="m5 12 5 5 9-10"/></svg></div>
+        <div class="row tab" style="--f:#ffd27a"><span class="fav">P</span><span class="name">Notes_draft_v4.pdf</span><span class="next">Next</span></div>
+        <div class="row tab" style="--f:#b8f0c8"><span class="fav">D</span><span class="name">Open data portal: city sensor readings</span></div>
+        <div class="row tab" style="--f:#f5b3d4"><span class="fav">S</span><span class="name">Spreadsheet: temperature by block</span></div>
+      </div>
+
+      <div class="row" role="option" tabindex="-1" aria-selected="false" style="--c: var(--g-pink)">
+        <span class="tile"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+        <span class="name">Trip planning: lake weekend</span>
+        <span class="meta">0 of 8</span>
+        <span class="badge badge-plain">Tomorrow</span>
+      </div>
+      <div class="row" role="option" tabindex="-1" aria-selected="false" style="--c: var(--g-cyan)">
+        <span class="tile"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+        <span class="name">Course: intro to statistics, week 6</span>
+        <span class="meta">3 of 4</span>
+        <span class="badge badge-plain">Fri</span>
+      </div>
+
+      <div class="section">No deadline</div>
+      <div class="row" role="option" tabindex="-1" aria-selected="false" style="--c: var(--g-purple)">
+        <span class="tile"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+        <span class="name">Recipes to try</span>
+        <span class="meta">1 of 12</span>
+      </div>
+      <div class="row" role="option" tabindex="-1" aria-selected="false" style="--c: var(--g-green)">
+        <span class="tile"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+        <span class="name">Weekly reading</span>
+        <span class="meta">6 of 6</span>
+        <span class="badge badge-green">Done</span>
+      </div>
+    </div>
+
+    <div class="actions" id="actions" hidden role="menu" aria-label="Group actions">
+      <div class="actions-title">Thesis: sources for chapter 3</div>
+      <button class="action" role="menuitem"><span>Continue</span><span class="key">↵</span></button>
+      <button class="action" role="menuitem"><span>Open all tabs</span><span class="key">⇧↵</span></button>
+      <button class="action" role="menuitem"><span>Open group page</span></button>
+      <hr>
+      <button class="action" role="menuitem"><span>Pin</span></button>
+      <button class="action" role="menuitem"><span>Archive</span><span class="key">E</span></button>
+      <button class="action danger" role="menuitem"><span>Delete</span><span class="key">Del</span></button>
+    </div>
+
+    <div class="footer">
+      <span class="brand"><span class="brand-mark">T</span>Tabbit</span>
+      <span class="hints">
+        <button class="hint" type="button">Continue <span class="key">↵</span></button>
+        <span class="sep" aria-hidden="true"></span>
+        <button class="hint" type="button" id="actions-btn" aria-expanded="false" aria-controls="actions"><span class="hint-label-long">Actions</span> <span class="key">Ctrl</span><span class="key">K</span></button>
+      </span>
+    </div>
+  </div>
+</main>
+
+<script>
+// Mockup behavior only: arrow keys move the selection, Ctrl+K toggles actions.
+const rows = [...document.querySelectorAll('.list > .row')];
+const panel = document.getElementById('actions');
+const btn = document.getElementById('actions-btn');
+function select(row) {
+  rows.forEach(r => { const on = r === row; r.classList.toggle('is-active', on); r.setAttribute('aria-selected', on); r.tabIndex = on ? 0 : -1; });
+  row.focus();
+  panel.querySelector('.actions-title').textContent = row.querySelector('.name').textContent;
+}
+function toggleActions(open = panel.hidden) {
+  panel.hidden = !open; btn.setAttribute('aria-expanded', open);
+  if (open) panel.querySelector('.action').focus();
+}
+rows.forEach(r => r.addEventListener('click', () => select(r)));
+btn.addEventListener('click', () => toggleActions());
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); toggleActions(); return; }
+  if (e.key === 'Escape' && !panel.hidden) { toggleActions(false); btn.focus(); return; }
+  if (!panel.hidden || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  const i = rows.findIndex(r => r.classList.contains('is-active'));
+  const next = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+  e.preventDefault(); select(next);
+});
+</script>
+</body>
+</html>

@@ -22,8 +22,8 @@ Chosen from the redesign canvas; rationale and the status rules are in
 |---|---|
 | Personality | Departure board — time is the identity |
 | Accent color | Amber `#FFB000`, dark text (`#1A1200`) on it. Actions and "boarding" only |
-| UI font | Geist |
-| Data font | Geist Mono — used for all numbers, dates, URLs, cache sizes |
+| UI font | IBM Plex Sans |
+| Data font | IBM Plex Mono — used for all numbers, dates, URLs, cache sizes |
 | Display font | Doto (dot matrix, self-hosted) — countdowns and status flaps only |
 | Surfaces | Warm black, layered: base `#0B0A08` → surface `#15130F` → card `#1C1915` |
 | Corners | Tight: 4 / 6 / 8 / 10 px |
@@ -511,7 +511,9 @@ a syntax check and obvious to the harness.
 
 ## Notes / things to revisit
 
-- ~~**Fonts in production**~~ — done. Geist and Geist Mono are self-hosted under
+- ~~**Fonts in production**~~ — done. (Since 2026-12-07 the faces are IBM Plex
+  Sans and Mono, four static weights each; what follows describes the Geist
+  setup they replaced.) Geist and Geist Mono were self-hosted under
   `assets/fonts/` and declared with `@font-face` in `tokens.css`. Both faces are
   variable, so one file per subset covers every weight (`font-weight: 100 900`),
   and `unicode-range` means the latin-ext files are only fetched if a glyph needs

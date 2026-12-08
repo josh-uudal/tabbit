@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tabbit in the Linear style: popup, side panel, group page (demo)</title>
+<!-- Style source: H:\Projects\_refs\awesome-design-md\design-md\linear.app\DESIGN.md
+     Mockup only, made-up content. Fonts now map to Tabbit's IBM Plex files (Geist was removed). -->
+<style>
+/* ds-allow-hardcode:start: standalone mockup; values transcribed from the Linear DESIGN.md, not Tabbit tokens */
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; src: url('../../assets/fonts/IBMPlexSans-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 500 700; src: url('../../assets/fonts/IBMPlexSans-SemiBold.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 100 900; src: url('../../assets/fonts/IBMPlexMono-Regular.woff2') format('woff2'); }
+
+:root {
+  color-scheme: dark;
+  /* Linear surface ladder */
+  --canvas: #010102; --s1: #0f1011; --s2: #141516; --s3: #18191a;
+  --hairline: #23252a; --hairline-strong: #34343a; --hairline-3: #3e3e44;
+  /* Text. tertiary (#62666d) is decoration only: 3.5:1 */
+  --ink: #f7f8f8; --ink-muted: #d0d6e0; --ink-subtle: #8a8f98; --ink-tertiary: #62666d;
+  /* The one accent: main button, focus, brand mark */
+  --primary: #5e6ad2; --primary-hover: #828fff; --on-primary: #fff;
+  --success: #27a644;
+  /* Not in Linear's marketing palette: Tabbit needs a word for "overdue" */
+  --overdue: #f2777a;
+  /* Selection: one solid notch above s1, bright enough to see */
+  --selected: #1f2024;
+  /* Tabbit group colors (config/constants.js) */
+  --g-blue: #5B9BFF; --g-cyan: #2FC1D3; --g-green: #59C96B; --g-pink: #F06BA8; --g-purple: #A78BFA;
+  --ui: 'IBM Plex Sans', system-ui, sans-serif; --mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font: 400 16px/1.5 var(--ui); letter-spacing: -0.05px; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary-hover) 80%, transparent); outline-offset: 2px; }
+
+/* Page that holds the three screens */
+.stage { max-width: 1200px; margin: 0 auto; padding: 40px 24px 64px; }
+.stage-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 28px; }
+.stage-head h1 { margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.6px; line-height: 1.2; }
+.stage-head p { margin: 0; font-size: 14px; color: var(--ink-subtle); }
+.demo { font: 500 12px var(--ui); color: var(--ink-muted); background: var(--s2); border: 1px solid var(--hairline); padding: 2px 8px; border-radius: 4px; margin-right: 6px; }
+.row-of-two { display: grid; grid-template-columns: 520px 360px; gap: 40px; align-items: start; justify-content: start; margin-bottom: 48px; }
+.label { font-size: 13px; color: var(--ink-subtle); margin: 0 0 10px; }
+.label b { color: var(--ink-muted); font-weight: 500; }
+
+/* Shared pieces */
+.frame { background: var(--s1); border: 1px solid var(--hairline); border-radius: 16px; overflow: hidden; box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap; border: 1px solid var(--hairline); background: var(--s2); color: var(--ink); }
+.btn:hover { border-color: var(--hairline-strong); }
+.btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); color: #0b0c1a; }
+.icon-btn { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; background: none; border: 0; color: var(--ink-subtle); cursor: pointer; }
+.icon-btn:hover { background: var(--s3); color: var(--ink); }
+.key { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--hairline-strong); background: var(--s2); font: 500 11px var(--ui); color: var(--ink-muted); }
+.meta { font-size: 13px; color: var(--ink-subtle); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trunc { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fav { flex: none; width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; font: 600 10px var(--ui); color: #000; background: var(--f); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--hairline); background: var(--s2); font-size: 12px; color: var(--ink-muted); white-space: nowrap; }
+.chip-overdue { color: var(--overdue); }
+
+/* Progress ring: Linear's status circle, filled in the group's color */
+.ring { flex: none; width: 16px; height: 16px; border-radius: 50%;
+  background: conic-gradient(var(--c) calc(var(--p) * 1%), transparent 0);
+  box-shadow: 0 0 0 1.5px var(--c); border: 2.5px solid var(--s1); }
+.ring.lg { width: 18px; height: 18px; }
+
+/* Rows */
+.list { padding: 6px; }
+.section { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--ink-subtle); padding: 10px 10px 4px; }
+.section .meta { color: var(--ink-tertiary); }
+.row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: 8px; cursor: pointer; }
+.row:hover { background: var(--s2); }
+.row.is-active, .row[aria-selected="true"] { background: var(--selected); }
+.row .name { flex: 1; }
+
+/* ============ POPUP ============ */
+.pop-head { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--hairline); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: -0.2px; }
+.brand-mark { width: 20px; height: 20px; border-radius: 6px; background: var(--primary); color: #fff; display: grid; place-items: center; font: 700 12px var(--ui); }
+.spacer { flex: 1; }
+.filter { display: flex; gap: 2px; padding: 8px 10px 0; }
+.filter button { height: 32px; padding: 0 10px; border-radius: 6px; border: 0; background: none; font-size: 13px; color: var(--ink-subtle); cursor: pointer; }
+.filter button[aria-pressed="true"] { background: var(--s3); color: var(--ink); }
+.pop .tabs { margin: 0 0 6px 18px; padding-left: 14px; border-left: 1px solid var(--hairline); }
+.tab-row { min-height: 34px; font-size: 14px; color: var(--ink-muted); gap: 10px; }
+.tab-row.done .name { color: var(--ink-subtle); text-decoration: line-through; text-decoration-color: var(--ink-tertiary); }
+.tick { flex: none; color: var(--success); }
+.next { font-size: 12px; color: var(--primary-hover); }
+.pop-foot { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 16px; border-top: 1px solid var(--hairline); font-size: 13px; color: var(--ink-subtle); }
+.pop-foot span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ============ SIDE PANEL ============ */
+.panel { max-height: 640px; display: flex; flex-direction: column; border-radius: 12px; }
+.panel-top { padding: 10px; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.panel-bar { display: flex; align-items: center; gap: 6px; }
+.search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 10px; border-radius: 8px; background: var(--s2); border: 1px solid var(--hairline); color: var(--ink-subtle); }
+.search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font: 400 14px var(--ui); color: var(--ink); }
+.search input::placeholder { color: var(--ink-subtle); }
+.search:focus-within { border-color: var(--hairline-3); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 50%, transparent); }
+.seg { display: flex; padding: 2px; border-radius: 8px; background: var(--s2); border: 1px solid var(--hairline); }
+.seg button { width: 32px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--ink-subtle); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--s3); color: var(--ink); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+/* Fixed height so the list never moves when it changes */
+.hover-line { height: 20px; font-size: 12px; color: var(--ink-subtle); padding: 0 2px; }
+.hover-line b { color: var(--ink-muted); font-weight: 500; }
+.panel-list { flex: 1; overflow-y: auto; padding: 6px; scrollbar-width: thin; scrollbar-color: var(--hairline-strong) transparent; }
+.p-group { padding: 4px 0 8px; }
+.p-head { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 8px; font-size: 14px; font-weight: 500; }
+.p-head .name { flex: 1; }
+.icons { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 8px 0 34px; }
+.icon-tile { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--s2); border: 1px solid var(--hairline); cursor: pointer; position: relative; }
+.icon-tile .fav { width: 18px; height: 18px; }
+.icon-tile.done { opacity: .45; }
+.icon-tile.done::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--success); border: 2px solid var(--s1); }
+.panel[data-layout="icons"] .tree, .panel[data-layout="tree"] .icons { display: none; }
+.tree { padding-left: 26px; }
+.tree .tab-row { min-height: 30px; font-size: 13px; }
+
+/* ============ GROUP PAGE ============ */
+.app { display: grid; grid-template-columns: 232px 1fr 300px; height: 660px; }
+.rail { border-right: 1px solid var(--hairline); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; background: var(--canvas); }
+.rail .brand { padding: 4px 8px 12px; }
+.rail-item { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 6px; font-size: 14px; color: var(--ink-muted); background: none; border: 0; cursor: pointer; text-align: left; width: 100%; }
+.rail-item:hover { background: var(--s2); }
+.rail-item[aria-current="page"] { background: var(--s3); color: var(--ink); }
+.rail-item .name { flex: 1; }
+.rail-label { font-size: 12px; font-weight: 500; color: var(--ink-subtle); padding: 14px 8px 4px; }
+.dot { flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.main { display: flex; flex-direction: column; min-width: 0; }
+.main-head { padding: 20px 28px 16px; border-bottom: 1px solid var(--hairline); }
+.crumb { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-subtle); margin-bottom: 12px; }
+.title-row { display: flex; align-items: center; gap: 12px; }
+.title-row h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.4px; line-height: 1.25; flex: 1; min-width: 0; }
+.props { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.progress { display: flex; align-items: center; gap: 10px; margin-top: 16px; font-size: 13px; color: var(--ink-subtle); }
+.bar { flex: 1; max-width: 280px; height: 4px; border-radius: 2px; background: var(--s3); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 40%; background: var(--g-blue); }
+.toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 28px; border-bottom: 1px solid var(--hairline); font-size: 13px; color: var(--ink-subtle); }
+.issue-list { flex: 1; overflow-y: auto; padding: 6px 18px; }
+.issue { display: grid; grid-template-columns: 18px 16px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.issue:hover { background: var(--s2); }
+.issue[aria-selected="true"] { background: var(--selected); }
+.issue .host { font: 400 12px var(--mono); color: var(--ink-subtle); }
+.issue.done .name { color: var(--ink-subtle); }
+.status { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--ink-subtle); display: grid; place-items: center; }
+.status.done { background: var(--success); border-color: var(--success); color: #fff; }
+.status.next { border-color: var(--primary-hover); border-style: dashed; }
+.drawer { border-left: 1px solid var(--hairline); padding: 16px; display: flex; flex-direction: column; gap: 14px; background: var(--s1); min-width: 0; }
+.drawer-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-subtle); }
+.preview { aspect-ratio: 16 / 10; border-radius: 8px; border: 1px solid var(--hairline); background:
+  linear-gradient(var(--s3) 0 0) 14px 16px / 60% 8px no-repeat,
+  linear-gradient(var(--s2) 0 0) 14px 34px / 80% 6px no-repeat,
+  linear-gradient(var(--s2) 0 0) 14px 46px / 72% 6px no-repeat,
+  linear-gradient(var(--s2) 0 0) 14px 58px / 76% 6px no-repeat,
+  var(--canvas); display: grid; place-items: end start; padding: 8px; font-size: 11px; color: var(--ink-subtle); }
+.drawer h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.35; letter-spacing: -0.2px; }
+.drawer .host { font: 400 12px var(--mono); color: var(--ink-subtle); margin-top: 4px; }
+.note { font-size: 14px; color: var(--ink-muted); background: var(--s2); border: 1px solid var(--hairline); border-radius: 8px; padding: 10px 12px; min-height: 84px; line-height: 1.5; }
+.drawer-actions { display: flex; gap: 8px; margin-top: auto; }
+.drawer-actions .btn { flex: 1; justify-content: center; }
+
+/* ============ Narrow screens ============ */
+@media (max-width: 1000px) {
+  .row-of-two { grid-template-columns: minmax(0, 520px); }
+  .app { grid-template-columns: 1fr; height: auto; }
+  .rail, .drawer { display: none; }  /* desktop-only: the sidebar and detail drawer */
+  .issue { grid-template-columns: 18px 16px minmax(0, 1fr) auto; }
+  .issue .host { display: none; }
+  .main-head, .toolbar { padding-left: 16px; padding-right: 16px; }
+  .issue-list { padding: 6px 8px; }
+  .title-row { flex-wrap: wrap; }
+  .title-row h2 { flex-basis: 100%; white-space: normal; }
+}
+@media (max-width: 480px) {
+  .stage { padding: 24px 12px 48px; }
+  .panel { max-height: 560px; }
+  .hide-sm { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .row, .issue, .btn, .rail-item { transition: background-color .12s ease, border-color .12s ease; }
+}
+.key-on-primary { background: transparent; border-color: rgba(255,255,255,.35); color: #fff; }
+.btn-sm { height: 32px; }
+/* ds-allow-hardcode:end */
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="stage-head">
+    <h1>Tabbit, Linear style</h1>
+    <p><span class="demo">Demo</span>Made-up groups and tabs. Three surfaces, one look.</p>
+  </div>
+
+  <div class="row-of-two">
+    <!-- ================= POPUP ================= -->
+    <section>
+      <p class="label"><b>Popup</b> · toolbar button</p>
+      <div class="frame pop">
+        <div class="pop-head">
+          <span class="brand"><span class="brand-mark">T</span>Tabbit</span>
+          <span class="spacer"></span>
+          <button class="icon-btn" aria-label="Search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+          <button class="icon-btn" aria-label="Settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+          <button class="btn btn-primary"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>New group</button>
+        </div>
+        <div class="filter" role="group" aria-label="Show">
+          <button aria-pressed="true">All <span class="meta">5</span></button>
+          <button aria-pressed="false">Due soon <span class="meta">3</span></button>
+          <button aria-pressed="false">Archived</button>
+        </div>
+        <div class="list">
+          <div class="row is-active" tabindex="0" style="--c: var(--g-blue); --p: 40">
+            <span class="ring"></span><span class="name trunc">Thesis: sources for chapter 3</span>
+            <span class="meta">2/5</span><span class="chip chip-overdue">Overdue</span>
+          </div>
+          <div class="tabs">
+            <div class="row tab-row done"><span class="fav" style="--f:#e0e0e0">W</span><span class="name trunc">Urban heat islands: an overview</span><svg class="tick" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-label="Done"><path d="m5 12 5 5 9-10"/></svg></div>
+            <div class="row tab-row done"><span class="fav" style="--f:#9ad0ff">J</span><span class="name trunc">Journal of Example Studies, vol. 12: street trees and surface temperature</span><svg class="tick" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-label="Done"><path d="m5 12 5 5 9-10"/></svg></div>
+            <div class="row tab-row"><span class="fav" style="--f:#ffd27a">P</span><span class="name trunc">Notes_draft_v4.pdf</span><span class="next">Next</span></div>
+            <div class="row tab-row"><span class="fav" style="--f:#b8f0c8">D</span><span class="name trunc">Open data portal: city sensor readings</span></div>
+          </div>
+          <div class="row" tabindex="-1" style="--c: var(--g-pink); --p: 0"><span class="ring"></span><span class="name trunc">Trip planning: lake weekend</span><span class="meta">0/8</span><span class="chip">Tomorrow</span></div>
+          <div class="row" tabindex="-1" style="--c: var(--g-cyan); --p: 75"><span class="ring"></span><span class="name trunc">Course: intro to statistics, week 6</span><span class="meta">3/4</span><span class="chip">Fri</span></div>
+          <div class="row" tabindex="-1" style="--c: var(--g-purple); --p: 8"><span class="ring"></span><span class="name trunc">Recipes to try</span><span class="meta">1/12</span></div>
+          <div class="row" tabindex="-1" style="--c: var(--g-green); --p: 100"><span class="ring"></span><span class="name trunc">Weekly reading</span><span class="meta">6/6</span></div>
+        </div>
+        <div class="pop-foot">
+          <span><span class="key">↵</span> Continue</span>
+          <span><span class="key">Ctrl</span><span class="key">K</span> Actions</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SIDE PANEL ================= -->
+    <section>
+      <p class="label"><b>Side panel</b> · beside the page</p>
+      <div class="frame panel" id="panel" data-layout="icons">
+        <div class="panel-top">
+          <div class="panel-bar">
+            <label class="search">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input type="search" placeholder="Search tabs" aria-label="Search saved tabs">
+              <span class="key hide-sm">Ctrl K</span>
+            </label>
+            <div class="seg" role="group" aria-label="Panel layout">
+              <button aria-pressed="true" data-l="icons" aria-label="Icons"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
+              <button aria-pressed="false" data-l="tree" aria-label="Tree"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M9 10h11M9 15h11M4 20h16"/></svg></button>
+            </div>
+          </div>
+          <div class="hover-line trunc" id="hover-line">Point at a tab to see its title</div>
+        </div>
+        <div class="panel-list">
+          <div class="p-group" style="--c: var(--g-blue); --p: 40">
+            <div class="p-head row"><span class="ring"></span><span class="name trunc">Thesis: sources for chapter 3</span><span class="meta">2/5</span></div>
+            <div class="icons">
+              <button class="icon-tile done" data-t="Urban heat islands: an overview" data-h="en.example.org"><span class="fav" style="--f:#e0e0e0">W</span></button>
+              <button class="icon-tile done" data-t="Journal of Example Studies, vol. 12" data-h="journal.example.com"><span class="fav" style="--f:#9ad0ff">J</span></button>
+              <button class="icon-tile" data-t="Notes_draft_v4.pdf" data-h="local file"><span class="fav" style="--f:#ffd27a">P</span></button>
+              <button class="icon-tile" data-t="Open data portal: city sensor readings" data-h="data.example.gov"><span class="fav" style="--f:#b8f0c8">D</span></button>
+              <button class="icon-tile" data-t="Spreadsheet: temperature by block" data-h="sheets.example.com"><span class="fav" style="--f:#f5b3d4">S</span></button>
+            </div>
+            <div class="tree">
+              <div class="row tab-row done"><span class="fav" style="--f:#e0e0e0">W</span><span class="name trunc">Urban heat islands: an overview</span></div>
+              <div class="row tab-row done"><span class="fav" style="--f:#9ad0ff">J</span><span class="name trunc">Journal of Example Studies, vol. 12</span></div>
+              <div class="row tab-row"><span class="fav" style="--f:#ffd27a">P</span><span class="name trunc">Notes_draft_v4.pdf</span><span class="next">Next</span></div>
+              <div class="row tab-row"><span class="fav" style="--f:#b8f0c8">D</span><span class="name trunc">Open data portal: city sensor readings</span></div>
+              <div class="row tab-row"><span class="fav" style="--f:#f5b3d4">S</span><span class="name trunc">Spreadsheet: temperature by block</span></div>
+            </div>
+          </div>
+          <div class="p-group" style="--c: var(--g-pink); --p: 0">
+            <div class="p-head row"><span class="ring"></span><span class="name trunc">Trip planning: lake weekend</span><span class="meta">0/8</span></div>
+            <div class="icons">
+              <button class="icon-tile" data-t="Cabin listing: north shore" data-h="stays.example.com"><span class="fav" style="--f:#ffb4a8">C</span></button>
+              <button class="icon-tile" data-t="Trail map: ridge loop" data-h="trails.example.org"><span class="fav" style="--f:#c3e88d">T</span></button>
+              <button class="icon-tile" data-t="Weather: 10-day forecast" data-h="weather.example.com"><span class="fav" style="--f:#9ad0ff">W</span></button>
+              <button class="icon-tile" data-t="Packing list" data-h="notes.example.com"><span class="fav" style="--f:#e0e0e0">P</span></button>
+              <button class="icon-tile" data-t="Train times" data-h="rail.example.com"><span class="fav" style="--f:#ffd27a">R</span></button>
+              <button class="icon-tile" data-t="Kayak rental" data-h="paddle.example.com"><span class="fav" style="--f:#b8f0c8">K</span></button>
+            </div>
+            <div class="tree">
+              <div class="row tab-row"><span class="fav" style="--f:#ffb4a8">C</span><span class="name trunc">Cabin listing: north shore</span></div>
+              <div class="row tab-row"><span class="fav" style="--f:#c3e88d">T</span><span class="name trunc">Trail map: ridge loop</span></div>
+              <div class="row tab-row"><span class="fav" style="--f:#9ad0ff">W</span><span class="name trunc">Weather: 10-day forecast</span></div>
+            </div>
+          </div>
+          <div class="p-group" style="--c: var(--g-cyan); --p: 75">
+            <div class="p-head row"><span class="ring"></span><span class="name trunc">Course: intro to statistics, week 6</span><span class="meta">3/4</span></div>
+            <div class="icons">
+              <button class="icon-tile done" data-t="Lecture 6 slides" data-h="course.example.edu"><span class="fav" style="--f:#a8c7ff">L</span></button>
+              <button class="icon-tile done" data-t="Problem set 6" data-h="course.example.edu"><span class="fav" style="--f:#a8c7ff">P</span></button>
+              <button class="icon-tile done" data-t="Forum: question on variance" data-h="forum.example.edu"><span class="fav" style="--f:#e0e0e0">F</span></button>
+              <button class="icon-tile" data-t="Quiz 6" data-h="course.example.edu"><span class="fav" style="--f:#ffd27a">Q</span></button>
+            </div>
+            <div class="tree">
+              <div class="row tab-row"><span class="fav" style="--f:#ffd27a">Q</span><span class="name trunc">Quiz 6</span><span class="next">Next</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= GROUP PAGE ================= -->
+  <section>
+    <p class="label"><b>Group page</b> · opens in its own tab</p>
+    <div class="frame app">
+      <aside class="rail">
+        <span class="brand"><span class="brand-mark">T</span>Tabbit</span>
+        <button class="rail-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="16" rx="1"/></svg><span class="name">Board</span></button>
+        <button class="rail-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="name">Search</span><span class="key">Ctrl K</span></button>
+        <div class="rail-label">Groups</div>
+        <button class="rail-item" aria-current="page" style="--c: var(--g-blue)"><span class="dot"></span><span class="name trunc">Thesis: sources for ch. 3</span><span class="meta">5</span></button>
+        <button class="rail-item" style="--c: var(--g-pink)"><span class="dot"></span><span class="name trunc">Trip planning</span><span class="meta">8</span></button>
+        <button class="rail-item" style="--c: var(--g-cyan)"><span class="dot"></span><span class="name trunc">Statistics, week 6</span><span class="meta">4</span></button>
+        <button class="rail-item" style="--c: var(--g-purple)"><span class="dot"></span><span class="name trunc">Recipes to try</span><span class="meta">12</span></button>
+        <button class="rail-item" style="--c: var(--g-green)"><span class="dot"></span><span class="name trunc">Weekly reading</span><span class="meta">6</span></button>
+        <div class="rail-label">Archived</div>
+        <button class="rail-item" style="--c: var(--ink-tertiary)"><span class="dot"></span><span class="name trunc">Laptop shopping</span><span class="meta">9</span></button>
+      </aside>
+
+      <div class="main">
+        <div class="main-head">
+          <div class="crumb"><span class="dot" style="--c: var(--g-blue)"></span>Groups <span aria-hidden="true">›</span> Thesis</div>
+          <div class="title-row">
+            <h2 class="trunc" title="Thesis: sources for chapter 3">Thesis: sources for chapter 3</h2>
+            <button class="btn">Open all</button>
+            <button class="btn btn-primary">Continue <span class="key key-on-primary">↵</span></button>
+            <button class="icon-btn" aria-label="More actions"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+          </div>
+          <div class="props">
+            <span class="chip chip-overdue"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Due yesterday, 18:00</span>
+            <span class="chip">3 reminders · Consistency</span>
+            <span class="chip">Follow navigation: off</span>
+          </div>
+          <div class="progress"><div class="bar"><i></i></div>2 of 5 done</div>
+        </div>
+        <div class="toolbar">
+          <span>5 tabs</span><span class="spacer"></span>
+          <span class="hide-sm">Sort</span><button class="btn btn-sm">Saved order</button>
+          <button class="btn btn-sm">+ Add tabs</button>
+        </div>
+        <div class="issue-list" role="listbox" aria-label="Tabs" id="issues">
+          <div class="issue" role="option" tabindex="-1" aria-selected="false" data-t="Notes_draft_v4.pdf" data-h="local file"><span class="status next" aria-label="Next"></span><span class="fav" style="--f:#ffd27a">P</span><span class="name trunc">Notes_draft_v4.pdf</span><span class="host">local file</span><span class="meta">Nov 30</span></div>
+          <div class="issue" role="option" tabindex="0" aria-selected="true" data-t="Open data portal: city sensor readings" data-h="data.example.gov"><span class="status" aria-label="To do"></span><span class="fav" style="--f:#b8f0c8">D</span><span class="name trunc">Open data portal: city sensor readings</span><span class="host">data.example.gov</span><span class="meta">Nov 30</span></div>
+          <div class="issue" role="option" tabindex="-1" aria-selected="false" data-t="Spreadsheet: temperature by block" data-h="sheets.example.com"><span class="status" aria-label="To do"></span><span class="fav" style="--f:#f5b3d4">S</span><span class="name trunc">Spreadsheet: temperature by block</span><span class="host">sheets.example.com</span><span class="meta">Dec 1</span></div>
+          <div class="issue done" role="option" tabindex="-1" aria-selected="false" data-t="Urban heat islands: an overview" data-h="en.example.org"><span class="status done" aria-label="Done"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></span><span class="fav" style="--f:#e0e0e0">W</span><span class="name trunc">Urban heat islands: an overview</span><span class="host">en.example.org</span><span class="meta">Nov 28</span></div>
+          <div class="issue done" role="option" tabindex="-1" aria-selected="false" data-t="Journal of Example Studies, vol. 12: street trees and surface temperature" data-h="journal.example.com"><span class="status done" aria-label="Done"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></span><span class="fav" style="--f:#9ad0ff">J</span><span class="name trunc" title="Journal of Example Studies, vol. 12: street trees and surface temperature">Journal of Example Studies, vol. 12: street trees and surface temperature</span><span class="host">journal.example.com</span><span class="meta">Nov 28</span></div>
+        </div>
+      </div>
+
+      <aside class="drawer" aria-label="Tab detail">
+        <div class="drawer-head"><span>Tab detail</span><span class="spacer"></span><span class="key">↑</span><span class="key">↓</span><span class="key">Esc</span></div>
+        <div class="preview">Preview (demo)</div>
+        <div>
+          <h3 id="d-title">Open data portal: city sensor readings</h3>
+          <div class="host" id="d-host">data.example.gov</div>
+        </div>
+        <div class="note">Use the 2023 hourly set. Filter to the two blocks near the park.</div>
+        <div class="drawer-actions">
+          <button class="btn">Mark done</button>
+          <button class="btn btn-primary">Open</button>
+        </div>
+      </aside>
+    </div>
+  </section>
+</div>
+
+<script>
+// Mockup behavior only.
+// Side panel: layout toggle, and the hover line.
+const panel = document.getElementById('panel');
+panel.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
+  panel.dataset.layout = b.dataset.l;
+  panel.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b));
+}));
+const line = document.getElementById('hover-line');
+panel.querySelectorAll('.icon-tile').forEach(t => {
+  t.setAttribute('aria-label', t.dataset.t);
+  const show = () => { line.innerHTML = ''; const b = document.createElement('b'); b.textContent = t.dataset.t; line.append(b, ' · ' + t.dataset.h); };
+  t.addEventListener('mouseenter', show); t.addEventListener('focus', show);
+});
+// Group page: select a tab (click or arrow keys) to fill the drawer.
+const issues = [...document.querySelectorAll('#issues .issue')];
+function pick(it) {
+  issues.forEach(x => { const on = x === it; x.setAttribute('aria-selected', on); x.tabIndex = on ? 0 : -1; });
+  it.focus();
+  document.getElementById('d-title').textContent = it.dataset.t;
+  document.getElementById('d-host').textContent = it.dataset.h;
+}
+issues.forEach(it => it.addEventListener('click', () => pick(it)));
+document.getElementById('issues').addEventListener('keydown', e => {
+  if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  const i = issues.findIndex(x => x.getAttribute('aria-selected') === 'true');
+  e.preventDefault(); pick(issues[Math.max(0, Math.min(issues.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]);
+});
+</script>
+</body>
+</html>

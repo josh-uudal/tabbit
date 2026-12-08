@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "instrument sans",
+        "createdAt": "2026-12-06T16:09:59.227Z",
+        "reason": "Claude: Instrument Sans is one of four comparison options in the warm-tree.html font picker mockup; IBM Plex is the recommended pick"
+      }
+    ]
+  }
+}

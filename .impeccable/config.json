@@ -2,19 +2,6 @@
   "detector": {
     "ignoreRules": [],
     "ignoreFiles": [],
-    "ignoreValues": [
-      {
-        "rule": "overused-font",
-        "value": "geist",
-        "createdAt": "2026-12-03T16:11:05.441Z",
-        "reason": "Project design spec (docs/superpowers/specs/2026-10-02-departures-design.md) fixes Geist as the UI font"
-      },
-      {
-        "rule": "overused-font",
-        "value": "geist mono",
-        "createdAt": "2026-12-03T16:11:05.644Z",
-        "reason": "Project design spec fixes Geist Mono as the data font"
-      }
-    ]
+    "ignoreValues": []
   }
 }

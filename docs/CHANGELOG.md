@@ -73,6 +73,9 @@ uses [Semantic Versioning](https://semver.org/).
   A, O) still work; the line spelling them out is gone.
 
 ### Changed
+- **New typeface.** Tabbit now uses IBM Plex Sans for text and IBM Plex Mono
+  for dates, links and counts. It's still bundled with the extension, so
+  nothing is fetched from the web.
 - **Archive, delete and mark done can be undone.** Each shows a toast with
   *Undo* for six seconds. Deleting a group is now one click on the group page
   (no more *Confirm delete*); *Undo* brings it back where it was, its place on
