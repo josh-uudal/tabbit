@@ -132,9 +132,20 @@ body[data-surface="panel"] #view-btn { display: none; }
   width: 20px; height: 20px; display: grid; place-items: center;
   border-radius: 4px; background: var(--g);
 }
-/* The pointed-at icon gets a light ring, so it can't get lost in a full grid.
-   A ring, not a scale, so nothing around it moves. */
-.pn-icon:hover { background: var(--border-strong); box-shadow: 0 0 0 2px var(--text-secondary); z-index: 1; }
+/* The pointed-at icon gets a light ring and lifts 3px with a shadow under it,
+   so it can't get lost in a full grid. A transform, so nothing around it
+   moves; 3px stays inside the 4px gap. It snaps up, like every state change
+   in the panel. The strip below the lifted icon covers the spot it left, so a
+   pointer on its bottom edge doesn't drop the hover and jitter. */
+.pn-icon:hover {
+  background: var(--border-strong); z-index: 1; transform: translateY(-3px);
+  box-shadow: 0 0 0 2px var(--text-secondary), 0 4px 6px rgb(0 0 0 / 0.5);
+}
+.pn-icon:hover::before { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .pn-icon:hover { transform: none; box-shadow: 0 0 0 2px var(--text-secondary); }
+  .pn-icon:hover::before { content: none; }
+}
 .pn-icon.is-done { opacity: 0.3; }
 .pn-icon.is-done:hover { opacity: 0.7; }
 .pn-icon.is-next { outline: 1.5px solid var(--accent); outline-offset: 1px; }

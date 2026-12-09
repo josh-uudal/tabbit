@@ -10,7 +10,7 @@ uses [Semantic Versioning](https://semver.org/).
 - **A timer circle beside every countdown.** It drains as the deadline nears,
   goes full red once a group is late, and fills green when every tab is done.
 - **The tab under your pointer stands out.** In the popup and side panel, the
-  icon you're pointing at gets a light ring, and in the list a row gets a
+  icon you're pointing at gets a light ring and lifts slightly, and in the list a row gets a
   brighter fill and a bar on its left edge, so it's easy to find in a long list.
 - **The side panel's details line shows more and is easier to read.** It is
   two lines now, like the popup's detailed rows: a tab's title over its site and
