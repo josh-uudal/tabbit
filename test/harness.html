@@ -104,7 +104,12 @@
     const stress = params.get("seed") === "stress";
     // ?seed=demo shows made-up content for the features page mockup, without the status badge.
     const demo = params.get("seed") === "demo";
-    if (demo) status.hidden = true;
+    if (demo) {
+      status.hidden = true;
+      // Embedded in a page, a surface's focus() would scroll that page to the frame.
+      const focus = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function (opts) { focus.call(this, { ...opts, preventScroll: true }); };
+    }
     const demoSeed = demo ? await import("../docs/mockups/demo-seed.js") : null;
     const seedGroups = stress
       ? stressGroups(+params.get("groups") || 40, +params.get("tabs") || 60)
