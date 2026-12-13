@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tabbit: features page (demo)</title>
+<!-- Mockup only, made-up content. Ideas borrowed from getstackboard.com/features:
+     each section shows the feature as live HTML, cards carry their shortcut, and demo
+     details are concrete. Colors, fonts and the departure board all come from tokens.css. -->
+<link rel="stylesheet" href="../../config/tokens.css">
+<style>
+/* ds-allow-hardcode:start: standalone mockup; sizes are page layout, colors all come from tokens.css */
+:root { --page: 1120px; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { font: 400 16px/1.6 var(--font-ui); }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--radius-sm); }
+.wrap { max-width: var(--page); margin: 0 auto; padding: 0 24px; }
+.mono { font-family: var(--font-mono); }
+kbd {
+  font: 500 12px/1 var(--font-mono); color: var(--text-secondary);
+  background: var(--bg-base); border: 1px solid var(--border-strong); border-bottom-width: 2px;
+  border-radius: var(--radius-sm); padding: 3px 6px; white-space: nowrap;
+}
+.demo-tag {
+  font: 500 11px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--text-tertiary); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 4px 6px;
+}
+
+/* ---------- Nav ---------- */
+.nav { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg-base) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.nav .wrap { display: flex; align-items: center; gap: 24px; height: 64px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 18px; text-decoration: none; }
+.brand-mark { font: 900 22px/1 var(--font-display); color: var(--accent); }
+.nav-links { display: flex; gap: 4px; margin-left: auto; }
+.nav-links a { text-decoration: none; color: var(--text-secondary); font-size: 15px; padding: 10px 12px; border-radius: var(--radius-md); }
+.nav-links a:hover { color: var(--text-primary); background: var(--bg-surface); }
+.btn {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px;
+  font: 600 15px/1 var(--font-ui); text-decoration: none; border-radius: var(--radius-md); border: 1px solid transparent; cursor: pointer;
+}
+.btn-primary { background: var(--accent); color: var(--on-accent); }
+.btn-primary:hover { background: var(--accent-dim); }
+.btn-ghost { color: var(--text-primary); border-color: var(--border-strong); background: transparent; }
+.btn-ghost:hover { background: var(--bg-surface); }
+
+/* ---------- Hero ---------- */
+.hero { padding: 72px 0 56px; border-bottom: 1px solid var(--border); }
+.hero .wrap { display: grid; grid-template-columns: 1fr 520px; gap: 56px; align-items: center; }
+.eyebrow { font: 500 12px/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent-text); }
+h1 { font: 600 52px/1.08 var(--font-ui); letter-spacing: -1.2px; margin: 16px 0 20px; }
+h1 em { font-style: normal; color: var(--accent-text); }
+.lede { font-size: 18px; color: var(--text-secondary); max-width: 34em; margin-bottom: 28px; }
+.cta-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.ticks { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 24px; padding: 0; list-style: none; font-size: 14px; color: var(--text-secondary); }
+.ticks li::before, .price li::before, .saved-note::before { content: ""; display: inline-block; width: 5px; height: 10px; border: solid var(--status-ontime); border-width: 0 2px 2px 0; transform: rotate(45deg); margin: 0 12px 3px 2px; }
+
+/* ---------- Mock frames ---------- */
+.frame { background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); overflow: hidden; box-shadow: 0 24px 60px -24px #000; }
+.frame-bar { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.frame-bar .title { font-weight: 600; font-size: 14px; }
+.frame-bar .demo-tag { margin-left: auto; }
+
+.dot { width: 10px; height: 10px; border-radius: 3px; }
+
+/* ---------- Feature sections ---------- */
+section.feature { padding: 88px 0; border-bottom: 1px solid var(--border); scroll-margin-top: 64px; }
+.feature-head { display: grid; grid-template-columns: 1fr 1.15fr; gap: 56px; align-items: center; margin-bottom: 40px; }
+.feature.flip .feature-head > :first-child { order: 2; }
+.gate { display: inline-flex; align-items: center; gap: 10px; font: 500 12px/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-secondary); }
+.gate .dot { width: 12px; height: 12px; }
+h2 { font: 600 36px/1.15 var(--font-ui); letter-spacing: -0.6px; margin: 14px 0 14px; }
+.feature-head p { font-size: 17px; color: var(--text-secondary); max-width: 30em; }
+
+.cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.card { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px 20px; display: grid; grid-template-columns: 32px 1fr; gap: 4px 14px; }
+.card .ic { grid-row: span 2; width: 32px; height: 32px; border-radius: var(--radius-md); display: grid; place-items: center; font: 600 14px/1 var(--font-mono); color: var(--bg-base); }
+.card h3 { font: 600 16px/1.4 var(--font-ui); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.card p { font-size: 15px; color: var(--text-secondary); }
+
+/* ---------- 2. Reminder timeline ---------- */
+.timeline { padding: 20px 20px 24px; }
+.seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.seg button { min-height: 38px; padding: 0 14px; border: 0; border-radius: var(--radius-md); background: none; color: var(--text-secondary); font: 500 14px var(--font-ui); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--bg-hover); color: var(--text-primary); }
+.track { position: relative; height: 64px; margin: 34px 8px 8px; }
+.track::before { content: ""; position: absolute; left: 0; right: 0; top: 30px; height: 2px; background: var(--border-strong); }
+.pin { position: absolute; top: 22px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--text-primary); border: 3px solid var(--bg-surface); transition: left 0.35s cubic-bezier(0.3, 0.8, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) { .pin { transition: none; } }
+.end { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--status-delayed); }
+.end.start { left: 0; background: var(--text-tertiary); }
+.end:not(.start) { right: 0; }
+.end span { position: absolute; top: -26px; font: 500 12px/1 var(--font-mono); color: var(--text-secondary); white-space: nowrap; }
+.end:not(.start) span { right: 0; color: var(--status-delayed); }
+.tl-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--text-tertiary); margin-top: 18px; }
+.tl-foot b { color: var(--text-primary); font-weight: 500; }
+
+/* ---------- 4. Side panel mock ---------- */
+.panel-wrap { display: grid; grid-template-columns: 1fr 300px; min-height: 380px; }
+.page-behind { padding: 28px; border-right: 1px solid var(--border); }
+.page-behind i { display: block; height: 10px; border-radius: 3px; background: var(--bg-card); margin-bottom: 12px; }
+.side { display: flex; flex-direction: column; background: var(--bg-base); }
+.side { position: relative; }
+
+/* ---------- 5. Free ---------- */
+.free { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: start; }
+.price { background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); padding: 28px; }
+.price .amt { font: 900 64px/1 var(--font-display); color: var(--accent); margin: 8px 0 16px; }
+.price ul { list-style: none; padding: 0; display: grid; gap: 8px; color: var(--text-secondary); font-size: 15px; }
+
+.final { padding: 96px 0; text-align: center; }
+.final h2 { margin-bottom: 24px; }
+footer { border-top: 1px solid var(--border); padding: 28px 0; font-size: 14px; color: var(--text-tertiary); }
+footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
+
+/* ---------- Phone ---------- */
+@media (max-width: 900px) {
+  .hero .wrap, .feature-head, .free { grid-template-columns: 1fr; gap: 36px; }
+  .feature.flip .feature-head > :first-child { order: 0; }
+  .nav-links { display: none; }
+  .nav .btn { margin-left: auto; }
+  h1 { font-size: 38px; }
+  h2 { font-size: 28px; }
+  .cards { grid-template-columns: 1fr; }
+  .panel-wrap { grid-template-columns: 1fr; }
+  .page-behind { display: none; }
+  section.feature { padding: 64px 0; }
+}
+.count { font: 500 13px/1 var(--font-mono); color: var(--text-secondary); }
+.page-behind i.hd { width: 60%; height: 18px; margin-bottom: 20px; }
+.sub { font-size: 17px; color: var(--text-secondary); max-width: 30em; }
+.live .clip { overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-xl); background: var(--bg-base); box-shadow: 0 24px 60px -24px #000; }
+.live iframe { display: block; border: 0; transform-origin: 0 0; }
+.live::after { content: "Real Tabbit screen, demo data"; display: block; margin-top: 10px; font: 500 12px/1.4 var(--font-mono); color: var(--text-tertiary); }
+.side .live::after { content: "Real Tabbit screen, demo data"; display: block; margin-top: 10px; font: 500 12px/1.4 var(--font-mono); color: var(--text-tertiary); }
+.side .live .clip { border: 0; border-radius: 0; box-shadow: none; }
+.feature-wide .feature-head { grid-template-columns: 1fr; gap: 28px; }
+/* ds-allow-hardcode:end */
+</style>
+</head>
+<body>
+
+<nav class="nav" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="#"><span class="brand-mark" aria-hidden="true">T</span>Tabbit</a>
+    <div class="nav-links">
+      <a href="#save">Features</a>
+      <a href="#free">Privacy</a>
+      <a href="#">GitHub</a>
+    </div>
+    <a class="btn btn-primary" href="#">Add to Chrome</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <h1>Every tab group gets a <em>departure time.</em></h1>
+      <p class="lede">Save the tabs for a task, set when it’s due, and let Tabbit close them. It reminds you before the deadline and reopens the next tab you haven’t read.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#">Add to Chrome, it’s free</a>
+        <a class="btn btn-ghost" href="#save">See what it does</a>
+      </div>
+      <ul class="ticks">
+        <li>Free, with no paid tier</li>
+        <li>No account</li>
+        <li>Works offline</li>
+        <li>Chrome, Edge and Brave</li>
+      </ul>
+    </div>
+
+    <div class="live" data-w="560" data-h="480"><div class="clip"><iframe src="../../test/harness.html?seed=demo" title="Demo: Tabbit's popup as a departure board, with five made-up groups" inert tabindex="-1" loading="lazy"></iframe></div></div>
+  </div>
+</header>
+
+<main>
+
+<!-- 1. Save -->
+<section class="feature" id="save">
+  <div class="wrap">
+    <div class="feature-head">
+      <div>
+        <div class="gate"><span class="dot" style="background:var(--group-purple)"></span>Gate 01 · Save</div>
+        <h2>Too many tabs? Save them as a group.</h2>
+        <p>Tick the tabs that belong to one task, name it and give it a deadline. Tabbit keeps the links and closes the tabs.</p>
+      </div>
+      <div class="live" data-w="560" data-h="580"><div class="clip"><iframe src="../../test/harness.html?seed=demo" title="Demo: the new group form with four tabs ticked" inert tabindex="-1" loading="lazy" data-drive="new-group"></iframe></div></div>
+    </div>
+    <div class="cards">
+      <div class="card"><span class="ic" style="background:var(--group-purple)">W</span><h3>Save the whole window</h3><p>One click saves every tab in the window as a group.</p></div>
+      <div class="card"><span class="ic" style="background:var(--group-purple)">P</span><h3>Pick the tabs you want</h3><p>Tick only the ones for this task. The rest stay open.</p></div>
+      <div class="card"><span class="ic" style="background:var(--group-purple)">F</span><h3>PDFs and local files too</h3><p>Files opened from your computer save and reopen like web pages.</p></div>
+      <div class="card"><span class="ic" style="background:var(--group-purple)">A</span><h3>Add this tab <kbd>A</kbd></h3><p>In the popup, add the page you’re on to any group.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 2. Deadlines -->
+<section class="feature flip" id="deadlines">
+  <div class="wrap">
+    <div class="feature-head">
+      <div>
+        <div class="gate"><span class="dot" style="background:var(--group-yellow)"></span>Gate 02 · Remind</div>
+        <h2>Due Friday? You’ll hear about it in time.</h2>
+        <p>Choose how many reminders you want and when they should come: early, evenly spread, or close to the deadline.</p>
+      </div>
+      <div class="frame">
+        <div class="frame-bar"><span class="title">Reminders for “Thesis sources”</span><span class="demo-tag">Demo</span></div>
+        <div class="timeline">
+          <div class="seg" role="group" aria-label="Reminder mode">
+            <button type="button" data-mode="quick">Quick</button>
+            <button type="button" data-mode="even" aria-pressed="true">Consistency</button>
+            <button type="button" data-mode="late">Procrastinator</button>
+          </div>
+          <div class="track" aria-hidden="true">
+            <div class="end start"><span>Now</span></div>
+            <span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span>
+            <div class="end"><span>Due Fri 17:00</span></div>
+          </div>
+          <div class="tl-foot"><span><b>4 reminders</b>, <span id="mode-note">spread evenly until Friday</span></span><span>Next: <b id="next-rem">Wed 09:00</b></span></div>
+        </div>
+      </div>
+    </div>
+    <div class="cards">
+      <div class="card"><span class="ic" style="background:var(--group-yellow)">D</span><h3>A deadline on every group</h3><p>Each group shows a countdown and a status: on time, boarding, delayed or departed.</p></div>
+      <div class="card"><span class="ic" style="background:var(--group-yellow)">R</span><h3>Zero to ten reminders</h3><p>They arrive even when every Tabbit window is closed.</p></div>
+      <div class="card"><span class="ic" style="background:var(--group-yellow)">W</span><h3>Groups that repeat</h3><p>A weekly reading list unticks itself each week.</p></div>
+      <div class="card"><span class="ic" style="background:var(--group-yellow)">C</span><h3>Or no deadline at all</h3><p>Collections keep links for later and tell you how long since your last visit.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. Continue -->
+<section class="feature feature-wide" id="continue">
+  <div class="wrap">
+    <div class="feature-head">
+      <div>
+        <div class="gate"><span class="dot" style="background:var(--group-green)"></span>Gate 03 · Continue</div>
+        <h2>Pick up where you stopped, not at tab one.</h2>
+        <p>Continue opens the next tab you haven’t finished. The group page shows how far you got and what’s next.</p>
+      </div>
+      <div class="live" data-w="1100" data-h="470"><div class="clip"><iframe src="../../test/harness.html?seed=demo&surface=modal" title="Demo: a group page with two of five tabs done and the next one marked" inert tabindex="-1" loading="lazy"></iframe></div></div>
+    </div>
+    <div class="cards">
+      <div class="card"><span class="ic" style="background:var(--group-green)">C</span><h3>Continue</h3><p>Reopens only the next unfinished tab, so the rest stay closed.</p></div>
+      <div class="card"><span class="ic" style="background:var(--group-green)">N</span><h3>Follow navigation</h3><p>Click on to the next page and the saved link moves with you. One click reverts it.</p></div>
+      <div class="card"><span class="ic" style="background:var(--group-green)">O</span><h3>Open all <kbd>O</kbd></h3><p>When you do want every tab back at once.</p></div>
+      <div class="card"><span class="ic" style="background:var(--group-green)">V</span><h3>Previews and notes</h3><p>See a thumbnail of each page, and leave yourself a note on any tab.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. Side panel -->
+<section class="feature flip" id="panel">
+  <div class="wrap">
+    <div class="feature-head">
+      <div>
+        <div class="gate"><span class="dot" style="background:var(--group-blue)"></span>Gate 04 · Side panel</div>
+        <h2>Keep every group beside the page.</h2>
+        <p>Open the side panel and your groups sit next to what you’re reading. Drag a tab onto Done, Archive or Delete.</p>
+      </div>
+      <div class="frame">
+        <div class="frame-bar"><span class="title">Side panel</span><kbd>Alt+Shift+K</kbd><span class="demo-tag">Demo</span></div>
+        <div class="panel-wrap">
+          <div class="page-behind" aria-hidden="true">
+            <i class="hd"></i><i></i><i style="width:92%"></i><i style="width:85%"></i><i style="width:40%"></i><br><i></i><i style="width:88%"></i><i style="width:70%"></i>
+          </div>
+          <div class="side"><div class="live" data-w="340" data-h="520"><div class="clip"><iframe src="../../test/harness.html?seed=demo&surface=panel" title="Demo: the side panel with five made-up groups" inert tabindex="-1" loading="lazy"></iframe></div></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="cards">
+      <div class="card"><span class="ic" style="background:var(--group-blue)">K</span><h3>Open the side panel <kbd>Alt+Shift+K</kbd></h3><p>Groups as rows of icons or as a compact tree.</p></div>
+      <div class="card"><span class="ic" style="background:var(--group-blue)">/</span><h3>Search every group <kbd>Ctrl+K</kbd></h3><p>Find a tab by part of its name, in any group.</p></div>
+      <div class="card"><span class="ic" style="background:var(--group-blue)">M</span><h3>The same menu everywhere</h3><p>Pin, archive or delete a group from the popup, the panel or the group page.</p></div>
+      <div class="card"><span class="ic" style="background:var(--group-blue)">U</span><h3>Undo archive and delete</h3><p>Removed the wrong group? Bring it back in one click.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. Free -->
+<section class="feature" id="free">
+  <div class="wrap free">
+    <div>
+      <div class="gate"><span class="dot" style="background:var(--accent)"></span>Gate 05 · Free</div>
+      <h2>Free, and it never leaves your computer.</h2>
+      <p class="sub">Your groups live in your browser’s own storage. There is no account to make and no server to send them to. The code is open on GitHub.</p>
+
+    </div>
+    <div class="price">
+      <div class="eyebrow">Everything</div>
+      <div class="amt">$0</div>
+      <ul>
+        <li>Every feature, with no paid tier</li>
+        <li>No account and no ads</li>
+        <li>Works offline</li>
+        <li>Export a backup any time</li>
+        <li>Open source, MIT license</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="final">
+  <div class="wrap">
+    <h2>Give your next pile of tabs a deadline.</h2>
+    <a class="btn btn-primary" href="#">Add to Chrome, it’s free</a>
+  </div>
+</section>
+
+</main>
+
+<footer><div class="wrap"><span>Tabbit · demo mockup, made-up content</span><a href="#">GitHub</a><a href="#free">Privacy</a></div></footer>
+
+<script>
+// Reminder modes: where four reminders land between "saved" and "due" (0-100%).
+const MODES = {
+  quick: { at: [8, 18, 30, 45], note: 'mostly early in the week', next: 'Mon 18:00' },
+  even:  { at: [20, 40, 60, 80], note: 'spread evenly until Friday', next: 'Wed 09:00' },
+  late:  { at: [62, 78, 88, 95], note: 'closer to the deadline', next: 'Thu 12:00' },
+};
+const pins = document.querySelectorAll('.pin');
+function setMode(m) {
+  MODES[m].at.forEach((p, i) => pins[i].style.left = p + '%');
+  document.getElementById('mode-note').textContent = MODES[m].note;
+  document.getElementById('next-rem').textContent = MODES[m].next;
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
+}
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+setMode('even');
+
+// Live frames: the real pages render at their own width, scaled down to fit the column.
+function fit() {
+  document.querySelectorAll('.live').forEach(box => {
+    const w = +box.dataset.w, h = +box.dataset.h, f = box.querySelector('iframe');
+    const p = box.parentElement, cs = getComputedStyle(p);
+    const room = p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const k = Math.min(1, room / w);
+    f.style.width = w + 'px'; f.style.height = h + 'px'; f.style.transform = `scale(${k})`;
+    const c = box.firstElementChild; c.style.width = w * k + 'px'; c.style.height = h * k + 'px';
+  });
+}
+addEventListener('resize', fit); fit();
+
+// The Save demo fills in the real form once the popup has booted.
+document.querySelectorAll('iframe').forEach(f => f.addEventListener('load', () => {
+  if (f.dataset.drive !== 'new-group') return;
+  const w = f.contentWindow, d = f.contentDocument;
+  const go = () => {
+    if (!w.__harness) return setTimeout(go, 100);
+    d.getElementById('new-group-btn').click();
+    setTimeout(() => {
+      const name = d.getElementById('f-name');
+      name.value = 'Thesis sources'; name.dispatchEvent(new Event('input', { bubbles: true })); name.blur();
+      d.querySelectorAll('#f-colors > *')[5]?.click();
+      const due = d.getElementById('f-deadline');
+      due.value = '2026-12-18T17:00'; due.dispatchEvent(new Event('input', { bubbles: true })); due.dispatchEvent(new Event('change', { bubbles: true }));
+      // Untick the one off-task tab, whatever the picker starts with.
+      d.querySelectorAll('#f-tabs input[type=checkbox]').forEach((c, i) => { if (c.checked !== (i !== 3)) c.click(); });
+      setTimeout(() => d.querySelector('.app').scrollTo(0, 1e4), 300);
+    }, 200);
+  };
+  go();
+}));
+</script>
+</body>
+</html>

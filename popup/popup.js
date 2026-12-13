@@ -27,6 +27,8 @@ import {
   deleteGroupWithSnapshot, restoreDeletedGroup, releaseDeletedGroup,
 } from "../lib/group-actions.js";
 import { openFloatingMenu } from "../lib/group-menu.js";
+import { computeReminderTimes } from "../lib/reminders.js";
+import { paintReminderLine } from "../lib/reminder-line.js";
 
 /**
  * Where this page is running. The side panel loads the same page with
@@ -361,6 +363,7 @@ function wireStaticControls() {
   document.getElementById("f-tabs-all").addEventListener("click", toggleSelectAll);
   document.getElementById("f-count-dec").addEventListener("click", () => stepCount(-1));
   document.getElementById("f-count-inc").addEventListener("click", () => stepCount(1));
+  document.getElementById("f-deadline").addEventListener("input", syncReminderLine);
 
   document.getElementById("settings-btn").addEventListener("click", () => chrome.runtime.openOptionsPage());
   document.getElementById("groups").addEventListener("keydown", onBoardKey);
@@ -440,6 +443,7 @@ async function openCreateView() {
 
   buildSwatches();
   buildModeToggle();
+  syncReminderLine();
   await buildTabPicker();
 
   document.getElementById("view-main").hidden = true;
@@ -494,6 +498,20 @@ function stepCount(delta) {
   const next = Math.max(COUNT_MIN, Math.min(COUNT_MAX, (Number(input.value) || 0) + delta));
   input.value = String(next);
   syncCountStepper();
+  syncReminderLine();
+}
+
+/**
+ * Redraw the form's reminder line from the deadline, count and mode as they stand.
+ * @returns {void}
+ */
+function syncReminderLine() {
+  const value = document.getElementById("f-deadline").value;
+  const deadline = value ? new Date(value).getTime() : null;
+  const count = Number(document.getElementById("f-count").value) || 0;
+  const now = Date.now();
+  const times = deadline ? computeReminderTimes(deadline, count, form.mode, now) : [];
+  paintReminderLine(document.getElementById("f-rline"), { now, deadline, times });
 }
 
 /**
@@ -522,6 +540,7 @@ function buildModeToggle() {
       form.mode = m.key;
       wrap.querySelectorAll(".toggle-opt").forEach((b) => b.classList.remove("is-active"));
       btn.classList.add("is-active");
+      syncReminderLine();
     });
     wrap.appendChild(btn);
   });

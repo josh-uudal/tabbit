@@ -382,3 +382,35 @@ input[type="checkbox"].check:disabled { opacity: 0.4; cursor: default; }
 .dep[data-kind="ontime"] { --dep-ring: var(--status-ontime); }
 .dep-sep { width: 0.32em; text-align: center; color: var(--text-faint); }
 .dep-gap { width: 0.3em; }
+
+/* ============================================================
+   Reminder line — painted by lib/reminder-line.js. A track from now
+   to the deadline, one neutral dot per reminder (amber means boarding), the deadline as a red
+   tick at the right end. Dots slide when the mode changes.
+   ============================================================ */
+.rline { padding: var(--space-2) 6px 0; }
+.rline-track {
+  position: relative; height: 16px;
+  background: linear-gradient(var(--border-strong), var(--border-strong)) center / 100% 2px no-repeat;
+}
+.rline-track::before, .rline-track::after {
+  content: ""; position: absolute; top: 2px; bottom: 2px; width: 2px; border-radius: 1px;
+}
+.rline-track::before { left: 0; background: var(--text-tertiary); }
+.rline-track::after  { right: 0; background: var(--status-delayed); }
+.rline-dot {
+  position: absolute; top: 50%; left: var(--at, 0%);
+  width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+  background: var(--text-primary); box-shadow: 0 0 0 2px var(--bg-surface);
+  transition: left 0.3s cubic-bezier(0.3, 0.8, 0.3, 1);
+}
+.rline-ends {
+  display: flex; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-1);
+  font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-secondary);
+}
+.rline-to { color: var(--status-delayed); }
+.rline.is-empty .rline-track::after { background: var(--border-strong); }
+.rline.is-empty .rline-to { color: var(--text-tertiary); }
+@media (prefers-reduced-motion: reduce) {
+  .rline-dot { transition: none; }
+}

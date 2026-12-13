@@ -132,15 +132,16 @@ export async function run(chrome) {
   const activeRow = document.querySelector("#m-side-list .side-item.is-active");
   T("the selected rail row is lifted, not amber", css(activeRow, "backgroundColor"), "rgb(38, 34, 28)");
   T("and outlined in a neutral line", css(activeRow, "borderTopColor"), "rgb(58, 52, 42)");
-  // The calendar renders lazily, so probe its classes directly.
-  const day = document.createElement("div");
-  day.className = "cal-day is-deadline is-reminder";
-  document.body.appendChild(day);
-  T("the calendar's deadline day is not an amber fill", css(day, "backgroundColor") === "rgb(255, 176, 0)", false);
-  T("it is outlined in primary text instead", css(day, "borderTopColor"), "rgb(237, 230, 214)");
-  day.className = "cal-day is-reminder";
-  T("reminder dots are neutral, not amber", css(day, "backgroundColor", "::after"), "rgb(166, 158, 140)");
-  day.remove();
+  // The schedule renders lazily, so probe the reminder line's classes directly.
+  const track = document.createElement("div");
+  track.className = "rline-track";
+  const dot = document.createElement("span");
+  dot.className = "rline-dot";
+  track.appendChild(dot);
+  document.body.appendChild(track);
+  T("reminder dots are neutral, not amber", css(dot, "backgroundColor"), "rgb(237, 230, 214)");
+  T("the deadline end of the line is red", css(track, "backgroundColor", "::after"), "rgb(255, 106, 77)");
+  track.remove();
 
   // --- colour names match what is on screen ------------------------------------
   const swatchNames = [...document.querySelectorAll("#m-colors .swatch")].map((b) => b.getAttribute("aria-label"));

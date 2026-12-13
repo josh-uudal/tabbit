@@ -7,6 +7,11 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **See when your reminders will come.** A line from now to the deadline shows
+  a dot for each reminder. In the new group form the dots move as you change
+  the deadline, the number of reminders or the mode, so you can see the
+  difference between Procrastinator, Consistency and Quick before saving. On a
+  group's page the line replaces the small calendar above the list of times.
 - **A timer circle beside every countdown.** It drains as the deadline nears,
   goes full red once a group is late, and fills green when every tab is done.
 - **The tab under your pointer stands out.** In the popup and side panel, the
