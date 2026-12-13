@@ -359,7 +359,7 @@ document.querySelectorAll('iframe').forEach(f => f.addEventListener('load', () =
       // Untick the one off-task tab, whatever the picker starts with.
       d.querySelectorAll('#f-tabs input[type=checkbox]').forEach((c, i) => { if (c.checked !== (i !== 3)) c.click(); });
       setTimeout(() => d.querySelector('.app').scrollTo(0, 1e4), 300);
-    }, 200);
+      }, 200);
   };
   go();
 }));
