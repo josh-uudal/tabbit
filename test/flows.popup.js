@@ -308,7 +308,12 @@ export async function run(chrome) {
   for (let i = 0; i < 7; i++) $("f-count-inc").click();
   T("count dialled to 7", $("f-count").value, "7");
   // Object.values(MODES) order: procrastinator, consistency, quick.
+  const dotsAt = () => [...document.querySelectorAll("#f-rline .rline-dot")].map((d) => parseFloat(d.style.getPropertyValue("--at")));
+  T("the reminder line has a dot per reminder", dotsAt().length, 7);
+  const evenFirst = dotsAt()[0];
   document.querySelectorAll("#f-mode .toggle-opt")[2].click();
+  T("picking Quick slides the first reminder earlier", dotsAt()[0] < evenFirst, true);
+  T("and the line ends at the deadline", $("f-rline").querySelector(".rline-to").textContent.startsWith("Due "), true);
 
   $("create-btn").click();
   await wait(400);

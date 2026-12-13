@@ -102,17 +102,22 @@
       }));
     }
     const stress = params.get("seed") === "stress";
+    // ?seed=demo shows made-up content for the features page mockup, without the status badge.
+    const demo = params.get("seed") === "demo";
+    if (demo) status.hidden = true;
+    const demoSeed = demo ? await import("../docs/mockups/demo-seed.js") : null;
     const seedGroups = stress
       ? stressGroups(+params.get("groups") || 40, +params.get("tabs") || 60)
+      : demo ? demoSeed.demoGroups()
       : GROUPS;
 
     const chrome = installMockChrome({
       groups: structuredClone(seedGroups),
-      settings: { defaultMode: "consistency", defaultReminderCount: 3, popupLayout: params.get("layout") === "switcher" ? "switcher" : "list", modalTabStyle: "thumb" },
+      settings: { defaultMode: "consistency", defaultReminderCount: 3, popupLayout: params.get("layout") === "switcher" ? "switcher" : "list", modalTabStyle: demo ? "timetable" : "thumb" },
       // Five web pages, one local file and one chrome:// page: the pickers are
       // meant to offer the first six and drop the last, which only a seed
       // carrying all three kinds can show.
-      tabs: [
+      tabs: demo ? demoSeed.demoTabs() : [
         ...fakeTabs(5),
         { title: "notes.pdf", url: "file:///C:/Users/me/Documents/notes.pdf", favIconUrl: "" },
         { title: "Settings", url: "chrome://settings/", favIconUrl: "" },
@@ -136,6 +141,7 @@
     // scrim, command palette, add-tabs dialog and toast as siblings of .shell,
     // and its boot touches them before the first render.
     const surface = document.getElementById("surface");
+    if (demo && which === "modal") surface.style.width = "auto";
     [...doc.body.children].forEach((el) => {
       if (el.tagName !== "SCRIPT") surface.appendChild(document.importNode(el, true));
     });

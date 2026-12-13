@@ -28,6 +28,7 @@ import {
 } from "../lib/group-actions.js";
 import { renderMenuItems, menuKeydown } from "../lib/group-menu.js";
 import { computeReminderTimes } from "../lib/reminders.js";
+import { paintReminderLine } from "../lib/reminder-line.js";
 import { formatDate, relativeTime, hostOf, escapeHtml, safeHref } from "../lib/format.js";
 import { paintDeparture, paintVisit, refreshDepartures, compareDepartures, departureTime } from "../lib/departures.js";
 import { resumeTab, pickRandom, leftOffAt, collectionStatus, rediscoverPicks, rediscoverLine } from "../lib/collections.js";
@@ -3642,8 +3643,9 @@ function setNoteStatus(text, { sticky = false } = {}) {
 // ============================================================
 
 /**
- * Render the reminder-schedule mini-timeline. Uses the saved (not the unsaved
- * edit-form) values so the timeline reflects what's actually scheduled.
+ * Render the reminder schedule: the reminder line, then each time listed.
+ * Uses the saved (not the unsaved edit-form) values so it shows what's
+ * actually scheduled.
  * @param {import("../lib/models.js").TabGroup} group The group.
  * @returns {void}
  */
@@ -3673,7 +3675,8 @@ function renderScheduleCard(group) {
     return;
   }
 
-  const cal = buildCalendar(now, group.deadline, times);
+  const line = document.createElement("div");
+  paintReminderLine(line, { now, deadline: group.deadline, times });
 
   const list = document.createElement("ol");
   list.className = "schedule-list";
@@ -3700,7 +3703,7 @@ function renderScheduleCard(group) {
   meta.className = "schedule-meta";
   meta.innerHTML = `<span>${MODES[group.reminderMode]?.label ?? group.reminderMode}</span><span class="mono">${times.length} reminder${times.length === 1 ? "" : "s"}</span>`;
 
-  host.append(cal, list, meta);
+  host.append(line, list, meta);
 }
 
 /**
@@ -3727,93 +3730,6 @@ function untilLabel(ms, now) {
   const hours = Math.round(mins / 60);
   if (hours < 48) return `in ${hours}h`;
   return `in ${Math.round(hours / 24)}d`;
-}
-
-/** Day-of-week column headers for the calendar (Sun-first). */
-const CAL_DOW = ["S", "M", "T", "W", "T", "F", "S"];
-
-/**
- * Collapse an epoch ms to a stable per-day key (local midnight), so reminders
- * and the deadline can be matched against calendar cells regardless of time.
- * @param {number} ms Epoch ms.
- * @returns {string} A `YYYY-M-D` day key.
- */
-function dayKey(ms) {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-}
-
-/**
- * Build a compact month-grid calendar spanning today through the deadline,
- * dotting reminder days and highlighting the deadline. The grid starts on the
- * Sunday of this week and ends on the Saturday of the deadline's week, capped
- * at 6 weeks so distant deadlines stay readable.
- * @param {number} now Current epoch ms.
- * @param {number} deadline Deadline epoch ms.
- * @param {number[]} times Reminder fire times (epoch ms).
- * @returns {HTMLElement} The calendar element.
- */
-function buildCalendar(now, deadline, times) {
-  const reminderDays = new Set(times.map(dayKey));
-  const todayKey = dayKey(now);
-  const deadlineKey = dayKey(deadline);
-
-  // First cell: the Sunday on/before today. Last cell: the Saturday on/after
-  // the deadline, clamped to 6 weeks (42 days) total.
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  start.setDate(start.getDate() - start.getDay());
-  const end = new Date(deadline);
-  end.setHours(0, 0, 0, 0);
-  end.setDate(end.getDate() + (6 - end.getDay()));
-  const dayCount = Math.min(42, Math.round((end - start) / 86400000) + 1);
-
-  const cal = document.createElement("div");
-  cal.className = "cal";
-
-  // Month label — show a range when the grid straddles two months.
-  const startLabel = start.toLocaleDateString(undefined, { month: "short", year: "numeric" });
-  const endLabel = new Date(deadline).toLocaleDateString(undefined, { month: "short", year: "numeric" });
-  const month = document.createElement("div");
-  month.className = "cal-month";
-  month.textContent = startLabel === endLabel ? startLabel : `${startLabel} – ${endLabel}`;
-  cal.appendChild(month);
-
-  const grid = document.createElement("div");
-  grid.className = "cal-grid";
-  CAL_DOW.forEach((d) => {
-    const h = document.createElement("div");
-    h.className = "cal-dow";
-    h.textContent = d;
-    grid.appendChild(h);
-  });
-
-  for (let i = 0; i < dayCount; i++) {
-    const date = new Date(start);
-    date.setDate(start.getDate() + i);
-    const key = dayKey(date.getTime());
-    const cell = document.createElement("div");
-    cell.className = "cal-day";
-    cell.textContent = String(date.getDate());
-
-    const todayMidnight = new Date(now).setHours(0, 0, 0, 0);
-    if (key === deadlineKey) {
-      cell.classList.add("is-deadline");
-      cell.title = `Deadline: ${date.toLocaleDateString()}`;
-    } else if (date.getTime() < todayMidnight) {
-      cell.classList.add("is-past");
-    }
-    if (key === todayKey) cell.classList.add("is-today");
-    if (reminderDays.has(key)) {
-      cell.classList.add("is-reminder");
-      const n = times.filter((t) => dayKey(t) === key).length;
-      cell.title = `${n} reminder${n === 1 ? "" : "s"} · ${date.toLocaleDateString()}`;
-    }
-    grid.appendChild(cell);
-  }
-
-  cal.appendChild(grid);
-  return cal;
 }
 
 /**
