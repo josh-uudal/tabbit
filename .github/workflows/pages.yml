@@ -1,0 +1,37 @@
+# Publishes only the website: the home page plus the app files its live demo screens load.
+# Notes, plans, tests and docs stay in the repo but are not served on the site.
+name: Website
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy the site files
+        run: |
+          mkdir -p _site/test _site/docs/mockups
+          cp index.html _site/
+          cp -r assets config icons lib popup modal _site/
+          cp test/harness.html test/mock-chrome.js _site/test/
+          cp docs/mockups/demo-seed.js _site/docs/mockups/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+      - id: deployment
+        uses: actions/deploy-pages@v4
