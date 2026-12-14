@@ -12,8 +12,14 @@ Thumbs.db
 desktop.ini
 .DS_Store
 
-# Design-tool session cache (local paths, rewritten every run)
-.impeccable/hook.cache.json
+# Design-tool state (impeccable, superpowers)
+.impeccable/
 
 # Brainstorm mockups (local only)
 .superpowers/
+
+# Kept on this computer, not in the public repo
+docs/mockups/.impeccable/
+docs/superpowers/plans/
+docs/mockups/linear.html
+docs/mockups/popup-raycast.html
