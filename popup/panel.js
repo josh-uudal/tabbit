@@ -27,7 +27,7 @@ import { ACTION_ICONS } from "../lib/group-actions.js";
  * @property {(group: object, tab: object, done: boolean) => Promise<void>} toggleDone Tick a tab off or back on.
  * @property {(groupId: string, tabId: string) => Promise<void>} removeTab Remove a tab (with undo).
  * @property {(patch: object) => Promise<void>} saveSettings Persist a settings change.
- * @property {(anchor: HTMLElement|{x: number, y: number}, group: object) => void} groupMenu
+ * @property {(anchor: HTMLElement|{x: number, y: number}, group: object, moves?: object) => void} groupMenu
  *   Open a group's full action menu (the same list as the popup and group page).
  * @property {(anchor: HTMLElement|{x: number, y: number}, group: object, tab: object) => void} tabMenu
  *   Open a tab's menu: open, mark done, remove.
@@ -260,7 +260,7 @@ function showHover(hit) {
   };
   if (!hit) {
     box.append(span("ph-hint", lastCtx?.settings.panelSort === "manual"
-      ? "Drag a handle to reorder · or use ↑ and ↓"
+      ? "Drag a group to move it · or press Alt + ↑ ↓"
       : "Hover for details · drag a tab or group to act on it"));
     return;
   }
@@ -339,19 +339,19 @@ function restoreFocus(key) {
  * @returns {void}
  */
 function draw(all, ctx, archived) {
-  if (movingId) clearMove();
   lastCtx = ctx;
   lastShown = all;
   lastArchived = archived;
   originals = new Map([...all, ...archived].map((g) => [g.id, g]));
   wireLayoutToggle();
   wireSearch();
-  const manual = ctx.settings.panelSort === "manual";
-  document.getElementById("panel-sort").value = manual ? "manual" : "automatic";
   const shown = filterGroups(all, query);
   const tree = ctx.settings.panelLayout === "tree";
-  document.querySelectorAll("[data-panel-layout]").forEach((b) => {
-    b.setAttribute("aria-pressed", String(b.dataset.panelLayout === (tree ? "tree" : "icons")));
+  const picked = [tree ? "tree" : "icons", ctx.settings.panelSort === "manual" ? "manual" : "automatic"];
+  document.querySelectorAll("[data-panel-layout], [data-panel-sort]").forEach((b) => {
+    const on = picked.includes(b.dataset.panelLayout ?? b.dataset.panelSort);
+    b.classList.toggle("is-active", on);
+    b.setAttribute("aria-checked", String(on));
   });
   // A search looks through the main list only, like the popup's.
   const listedArchive = query ? [] : archived;
@@ -419,77 +419,53 @@ function moveGroup(id, target, after) {
   changeOrder({ panelOrder: ids });
 }
 
-/** The handle reorders groups. Dragging a name still opens the action bar. */
-function addGrip(line, g, ctx) {
-  if (g.archived || ctx.settings.panelSort !== "manual") return;
-  const grip = document.createElement("button");
-  grip.type = "button";
-  grip.className = "pn-grip";
-  grip.draggable = true;
-  grip.title = "Drag to reorder or use the up and down arrows";
-  grip.setAttribute("aria-label", `Move ${g.name} up or down`);
-  grip.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown");
-  grip.innerHTML = '<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true"><path d="M1 2h3v3H1zm5 0h3v3H6zM1 7h3v3H1zm5 0h3v3H6zM1 12h3v3H1zm5 0h3v3H6z"/></svg>';
-  grip.addEventListener("keydown", (e) => {
-    if (!["ArrowUp", "ArrowDown"].includes(e.key)) return;
-    e.preventDefault();
-    const handles = [...document.querySelectorAll("#groups .pn-grip")];
-    const down = e.key === "ArrowDown";
-    const next = handles[handles.indexOf(grip) + (down ? 1 : -1)];
-    if (next) moveGroup(g.id, next.closest("[data-group-id]").dataset.groupId, down);
-  });
-  grip.addEventListener("dragstart", (e) => {
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", g.name);
-    movingId = g.id;
-    grip.classList.add("is-dragging");
-  });
-  grip.addEventListener("dragend", clearMove);
-  line.prepend(grip);
+/** Whether a group can be moved: yours to order, and not archived. */
+function canMove(g) {
+  return !g.archived && lastCtx?.settings.panelSort === "manual";
 }
 
-let movingId = null;
-let marker = null;
-function clearMove() {
-  marker?.removeAttribute("data-insert");
-  marker = null;
-  movingId = null;
-  document.querySelector(".pn-grip.is-dragging")?.classList.remove("is-dragging");
+/** The group listed just above (-1) or below (1) one, if any. */
+function neighbourId(id, step) {
+  const ids = [...document.querySelectorAll("#groups :is(.pn-group, .pt-group):not(.is-archived)")].map((el) => el.dataset.groupId);
+  return ids[ids.indexOf(id) + step];
+}
+
+/** Move a group one place, without dragging. */
+function stepGroup(id, step) {
+  const target = neighbourId(id, step);
+  if (target) moveGroup(id, target, step > 0);
+}
+
+/** Open a group's menu, led by Move up / Move down when the order is yours. */
+function openMenu(at, g, ctx) {
+  const items = !canMove(g) ? [] : [
+    neighbourId(g.id, -1) && { id: "move-up", label: "Move up", icon: ACTION_ICONS.moveUp },
+    neighbourId(g.id, 1) && { id: "move-down", label: "Move down", icon: ACTION_ICONS.moveDown },
+  ].filter(Boolean);
+  if (items.length) items.push({ divider: true });
+  ctx.groupMenu(at, own(g), { items, run: (id) => stepGroup(g.id, id === "move-up" ? -1 : 1) });
+}
+
+/** Wire a group's name: right-click for its menu, drag it, and Alt+↑/↓ to move it. */
+function wireGroupName(el, g, ctx) {
+  onContextMenu(el, (at) => openMenu(at, g, ctx));
+  makeDraggable(el, () => ({ kind: "group", groupId: g.id, archived: !!g.archived }), g.name, ctx);
+  if (!canMove(g)) return;
+  el.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+  el.addEventListener("keydown", (e) => {
+    if (!e.altKey || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+    e.preventDefault();
+    stepGroup(g.id, e.key === "ArrowDown" ? 1 : -1);
+  });
 }
 
 function wireOrder() {
-  document.getElementById("panel-sort").addEventListener("change", (e) => {
-    const panelSort = e.target.value;
-    changeOrder(panelSort === "manual" ? { panelSort, panelOrder: manualIds(lastCtx) } : { panelSort });
-  });
-  const wrap = document.getElementById("groups");
-  wrap.addEventListener("dragover", (e) => {
-    if (!movingId) return;
-    marker?.removeAttribute("data-insert");
-    marker = null;
-    const row = e.target.closest(".pn-group") || e.target.closest(".pt-group, .pt-tab, .pt-more, .pn-done, .pt-empty");
-    if (!row || row.dataset.groupId === movingId || !originals.has(row.dataset.groupId) ||
-        originals.get(row.dataset.groupId).archived) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    const box = row.getBoundingClientRect();
-    const after = !row.matches(".pn-group, .pt-group") || e.clientY > box.top + box.height / 2;
-    marker = row;
-    if (after) {
-      while (marker.nextElementSibling?.dataset.groupId === row.dataset.groupId) marker = marker.nextElementSibling;
-    }
-    marker.dataset.insert = after ? "after" : "before";
-  });
-  wrap.addEventListener("dragleave", (e) => {
-    if (!wrap.contains(e.relatedTarget)) marker?.removeAttribute("data-insert");
-  });
-  wrap.addEventListener("drop", (e) => {
-    if (!movingId || !marker?.dataset.insert) return;
-    e.preventDefault();
-    const { groupId, insert } = marker.dataset;
-    const id = movingId;
-    clearMove();
-    moveGroup(id, groupId, insert === "after");
+  document.querySelectorAll("[data-panel-sort]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const { panelSort } = btn.dataset;
+      if (!lastCtx || lastCtx.settings.panelSort === panelSort) return;
+      changeOrder(panelSort === "manual" ? { panelSort, panelOrder: manualIds(lastCtx) } : { panelSort });
+    });
   });
 }
 
@@ -553,13 +529,21 @@ function menuButton(g, ctx) {
   btn.setAttribute("aria-haspopup", "menu");
   btn.setAttribute("aria-expanded", "false");
   btn.innerHTML = ACTION_ICONS.more;
-  btn.addEventListener("click", () => ctx.groupMenu(btn, own(g)));
+  btn.addEventListener("click", () => openMenu(btn, g, ctx));
   return btn;
 }
 
+/** Drag image that shows nothing: the panel draws what's picked up itself. */
+const NO_IMAGE = new Image();
+NO_IMAGE.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
+/** What's picked up right now, or null. See pickUp. */
+let lift = null;
+
 /**
- * Make a tab or a group draggable onto the drop bar. A press without moving is
- * still a click; the browser only starts a drag once the pointer moves.
+ * Make a tab or a group draggable: onto the drop bar, and for a group in your
+ * own order, between the others. A press without moving is still a click; the
+ * browser only starts a drag once the pointer moves.
  * @param {HTMLElement} el What gets dragged.
  * @param {() => object} item What it is, read when the drag starts.
  * @param {string} text What a drop outside Tabbit gets (a URL or a name).
@@ -572,14 +556,149 @@ function makeDraggable(el, item, text, ctx) {
     e.stopPropagation(); // a tab inside a dragged group is its own drag
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", text);
-    // Dimmed a tick later: dimming now would put the dim in the drag image.
-    setTimeout(() => el.classList.add("is-dragging"), 0);
-    ctx.startDrag(item(), el);
+    e.dataTransfer.setDragImage(NO_IMAGE, 0, 0);
+    const what = item();
+    ctx.startDrag(what);
+    pickUp(el, what, e);
   });
   el.addEventListener("dragend", () => {
-    el.classList.remove("is-dragging");
+    const move = putDown();
     ctx.endDrag();
+    if (move) moveGroup(...move);
   });
+}
+
+/** Every element of a group in the list: its row, or its tree line and tabs. */
+function blockOf(id) {
+  return [...document.querySelectorAll(`#groups > [data-group-id="${CSS.escape(id)}"]`)];
+}
+
+/**
+ * Lift a tab or a whole group off the list: a copy follows the pointer, and a
+ * group leaves an outlined space behind.
+ * @param {HTMLElement} el The element being dragged.
+ * @param {object} what What it is (see makeDraggable).
+ * @param {DragEvent} e Its dragstart.
+ * @returns {void}
+ */
+function pickUp(el, what, e) {
+  const isGroup = what.kind === "group";
+  if (isGroup) closeDrop({ focus: false });
+  const els = isGroup ? blockOf(what.groupId) : [el];
+  const first = els[0].getBoundingClientRect();
+  const height = els.at(-1).getBoundingClientRect().bottom - first.top;
+
+  const copy = document.createElement("div");
+  copy.className = "pn-lift";
+  copy.inert = true;
+  copy.style.cssText = `width: ${first.width}px; height: ${height}px`;
+  copy.style.setProperty("--g", getComputedStyle(els[0]).getPropertyValue("--g"));
+  copy.append(...els.map((x) => x.cloneNode(true)));
+  document.body.appendChild(copy);
+
+  const bar = document.getElementById("p-drop");
+  // Grabbed where the bar would open, it opens at the top instead: never under
+  // the pointer, where letting go would archive.
+  bar.classList.toggle("is-top", e.clientY > window.innerHeight - bar.offsetHeight - 8);
+  lift = { isGroup, els, copy, bar, height, width: first.width, left: first.left, dx: e.clientX - first.left, dy: e.clientY - first.top, others: null };
+
+  if (isGroup) {
+    const wrap = document.getElementById("groups");
+    lift.slot = document.createElement("div");
+    lift.slot.className = "pn-slot";
+    lift.slot.style.cssText = `top: ${first.top - wrap.getBoundingClientRect().top}px; height: ${height}px`;
+    wrap.appendChild(lift.slot);
+    if (canMove(what)) measureOthers(what.groupId);
+  }
+  document.addEventListener("dragover", onLiftOver);
+  document.addEventListener("drop", onLiftDrop);
+  followPointer(e);
+  // A tick later: hiding the dragged element now can cancel the drag.
+  const held = lift;
+  setTimeout(() => {
+    if (lift === held) els.forEach((x) => x.classList.add(isGroup ? "is-lifted" : "is-dragging"));
+  }, 0);
+}
+
+/**
+ * Note where the groups sit before any of them moves, so the space opens by
+ * where the pointer is and never by how far a row has already slid.
+ * @param {string} id The group being moved.
+ * @returns {void}
+ */
+function measureOthers(id) {
+  const ids = new Set([...document.querySelectorAll("#groups > [data-group-id]")].map((x) => x.dataset.groupId));
+  const scrolled = document.querySelector(".app").scrollTop;
+  const blocks = [...ids].filter((x) => originals.has(x) && !originals.get(x).archived).map((x) => {
+    const els = blockOf(x);
+    return { id: x, els, top: els[0].getBoundingClientRect().top + scrolled, bottom: els.at(-1).getBoundingClientRect().bottom + scrolled };
+  });
+  lift.from = lift.to = blocks.findIndex((b) => b.id === id);
+  lift.own = blocks[lift.from];
+  lift.others = blocks.filter((b) => b.id !== id);
+  document.getElementById("groups").classList.add("is-sorting");
+}
+
+/**
+ * Put the copy under the pointer: a tab anywhere, a group up and down only.
+ * It stays in view and clear of the drop bar.
+ * @param {DragEvent} e
+ * @returns {void}
+ */
+function followPointer(e) {
+  const { copy, bar, isGroup, height, width, left, dx, dy } = lift;
+  const top = bar.classList.contains("is-top") ? bar.offsetHeight : 0;
+  const room = window.innerHeight - bar.offsetHeight + top - height;
+  const x = isGroup ? left : Math.max(0, Math.min(e.clientX - dx, window.innerWidth - width));
+  copy.style.translate = `${x}px ${Math.max(top, Math.min(e.clientY - dy, room))}px`;
+}
+
+/** Follow the pointer, and open the space where a drop would put the group. */
+function onLiftOver(e) {
+  followPointer(e);
+  const onBar = lift.bar.contains(e.target);
+  lift.copy.classList.toggle("is-over", onBar);
+  if (!lift.others) return;
+  if (!onBar) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }
+  const { others, own, from, height } = lift;
+  const y = e.clientY + document.querySelector(".app").scrollTop;
+  const to = onBar ? from : others.filter((b) => y > (b.top + b.bottom) / 2).length;
+  if (to === lift.to) return;
+  lift.to = to;
+  others.forEach((b, i) => {
+    const by = i >= from && i < to ? -height : i < from && i >= to ? height : 0;
+    b.els.forEach((x) => { x.style.translate = by ? `0 ${by}px` : ""; });
+  });
+  const by = to > from ? others[to - 1].bottom - own.bottom : to < from ? others[to].top - own.top : 0;
+  lift.slot.style.translate = `0 ${by}px`;
+}
+
+/** Let go over the list: the group goes where the space is. */
+function onLiftDrop(e) {
+  if (!lift.others || lift.bar.contains(e.target)) return;
+  e.preventDefault();
+  lift.dropped = true;
+}
+
+/**
+ * End the lift and put every row back.
+ * @returns {[string, string, boolean]|null} The move a drop asked for, as
+ *   moveGroup's arguments. Made after the drag ends: redrawing under it would
+ *   remove the dragged name, and the browser then never ends that drag.
+ */
+function putDown() {
+  if (!lift) return null;
+  const { els, copy, slot, others, own, from, to, dropped } = lift;
+  lift = null;
+  document.removeEventListener("dragover", onLiftOver);
+  document.removeEventListener("drop", onLiftDrop);
+  copy.remove();
+  slot?.remove();
+  els.forEach((x) => x.classList.remove("is-lifted", "is-dragging"));
+  document.getElementById("groups").classList.remove("is-sorting");
+  others?.forEach((b) => b.els.forEach((x) => { x.style.translate = ""; }));
+  if (!dropped || to === from) return null;
+  return to > from ? [own.id, others[to - 1].id, true] : [own.id, others[to].id, false];
 }
 
 /**
@@ -637,8 +756,7 @@ function iconRow(g, ctx) {
   name.textContent = g.name;
   name.title = `Open ${g.name}`;
   name.addEventListener("click", () => ctx.openGroup(g.id));
-  onContextMenu(name, (at) => ctx.groupMenu(at, own(g)));
-  makeDraggable(name, () => ({ kind: "group", groupId: g.id, archived: !!g.archived }), g.name, ctx);
+  wireGroupName(name, g, ctx);
 
   const count = document.createElement("span");
   count.className = "pn-count";
@@ -646,7 +764,6 @@ function iconRow(g, ctx) {
   count.textContent = g.deadline != null ? `${done}/${g.tabs.length}` : String(g.tabs.length);
 
   line.append(name, count, addButton(g, ctx, row), menuButton(g, ctx), clockOf(g));
-  addGrip(line, g, ctx);
 
   const icons = document.createElement("div");
   icons.className = "pn-icons";
@@ -923,14 +1040,14 @@ function onDropKey(e) {
 }
 
 // ============================================================
-// Layout toggle
+// View menu: layout and order
 // ============================================================
 
-/** Whether the header toggle has its listeners yet (it outlives renders). */
+/** Whether the View menu has its listeners yet (it outlives renders). */
 let toggleWired = false;
 
 /**
- * Wire the header's icons / tree toggle, once. A click saves the choice and
+ * Wire the View menu's choices, once. A click saves the choice and
  * redraws straight away rather than waiting for the storage echo.
  * @returns {void}
  */
@@ -1035,8 +1152,7 @@ function treeLine(g, isOpen, ctx) {
     if (ids.has(g.id)) ids.delete(g.id); else ids.add(g.id);
     setOpenIds(ctx, [...ids]);
   });
-  onContextMenu(toggle, (at) => ctx.groupMenu(at, own(g)));
-  makeDraggable(toggle, () => ({ kind: "group", groupId: g.id, archived: !!g.archived }), g.name, ctx);
+  wireGroupName(toggle, g, ctx);
 
   const page = document.createElement("button");
   page.type = "button";
@@ -1052,7 +1168,6 @@ function treeLine(g, isOpen, ctx) {
   else paintVisit(clock, g.lastOpenedAt ?? null, "short");
 
   line.append(toggle, addButton(g, ctx, line), page, menuButton(g, ctx), clock);
-  addGrip(line, g, ctx);
   return line;
 }
 

@@ -7,9 +7,13 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- **Side panel group order.** Choose Manual to drag groups by their handles
-  or focus a handle and use the arrow keys. Automatic sorting stays available
-  and remembers your manual order for the next time you switch back.
+- **Side panel group order.** Choose *My order* in the panel's View menu, then
+  drag a group by its name, press Alt + ↑ or ↓, or pick *Move up* or *Move
+  down* in its **⋯** menu. While you drag, the group lifts off the list and the
+  others slide apart to show where it will land. *By deadline* stays available,
+  and your order is remembered for the next time you switch back.
+- **A simpler side panel header.** Search, *View*, Settings and New group.
+  *View* holds the layout (Icons or Tree) and the order.
 - **Completed tabs in the side panel.** Both layouts start with each group's
   Done section collapsed. Search still finds completed tabs.
 - **Light theme.** Settings has a new *Theme* choice: dark (the default) or
@@ -62,11 +66,11 @@ uses [Semantic Versioning](https://semver.org/).
   *Archived* beside its name. Every menu works from the keyboard: the arrow
   keys move through it, and Esc closes it and puts you back where you were.
 - **Drag to act.** In the side panel, drag a tab's icon (or tree line) or a
-  whole group by its name, and a small bar opens right under it (or over it,
-  near the bottom), so the drop is a short move. A tab offers *Done* and
-  *Delete*; a group offers *Archive* (or *Restore*) and *Delete*. The popup's
-  tab tiles drag to the same bar, which replaces its old *Drop here to
-  remove* bar.
+  whole group by its name, and the bottom of the panel turns into two large
+  areas to drop it on. A tab offers *Done* and *Delete*; a group offers
+  *Archive* (or *Restore*) and *Delete*. In the popup, a small bar with the
+  same areas opens right under the tab tile you drag, in place of the old
+  *Drop here to remove* bar.
 - **A tab menu in the side panel.** Right-click a tab's icon (or press the menu
   key on it) for *Open*, *Mark done* and *Remove from group*.
 - **Opening a tab answers back.** Clicking a tab tile presses it in, sweeps a
