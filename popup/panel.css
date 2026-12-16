@@ -357,7 +357,7 @@ body[data-surface="panel"] .pt-tab.is-fading .pt-opened {
    The browser already names the panel above this, so the brand gives way to
    the search box. Buttons are icons that keep their accessible names; only
    New group has a fill. */
-body[data-surface="panel"] .header { gap: 6px; padding-left: var(--space-2); padding-right: var(--space-2); }
+body[data-surface="panel"] .header { gap: 6px; padding: var(--space-4) var(--space-2) var(--space-3); }
 body[data-surface="panel"] .brand { display: none; }
 body[data-surface="panel"] .header-right { gap: 2px; }
 body[data-surface="panel"] :is(#view-btn, #settings-btn) {

@@ -112,14 +112,14 @@ detection · auto-archive · export / import backups.
 
 <p align="center"><b>Popup — list</b></p>
 <p align="center">
-  <img src="docs/images/popup1.webp" alt="Popup list layout" width="560" />
+  <img src="docs/images/popup1.webp" alt="Popup list layout" width="440" />
 </p>
 
 <br />
 
 <p align="center"><b>Popup — switcher</b></p>
 <p align="center">
-  <img src="docs/images/popup2.webp" alt="Popup switcher layout" width="560" />
+  <img src="docs/images/popup2.webp" alt="Popup switcher layout" width="440" />
 </p>
 
 ---

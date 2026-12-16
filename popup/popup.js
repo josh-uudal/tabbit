@@ -20,7 +20,6 @@ import {
 import { openTrackedTabs } from "../lib/tracking.js";
 import { relativeTime, hostOf, escapeHtml, isSaveableUrl } from "../lib/format.js";
 import { paintDeparture, paintVisit, refreshDepartures, visitStatus, compareDepartures } from "../lib/departures.js";
-import { resumeTab, pickRandom } from "../lib/collections.js";
 import { renderPanel } from "./panel.js";
 import {
   groupMenuItems, tabMenuItems, ACTION_ICONS, setGroupArchived, revertArchive,
@@ -197,16 +196,11 @@ function panelContext(active) {
   };
 }
 
-/** Labels for the header button, so the current view reads without opening it. */
-const DENSITY_LABELS = { thumb: "Thumbnails", compact: "Compact", minimal: "Minimal" };
-/** Labels for the board's row density, as the header button shows them. */
-const ROW_LABELS = { comfortable: "Comfortable rows", compact: "Compact rows" };
-
 /**
  * Reflect layout + density on the View button and the popover's tick marks, and
- * swap which layout is showing. Both axes are always readable: the button says
- * what you're looking at, the popover shows every option with the live one
- * ticked — no cycling, no guessing what the next click gives you.
+ * swap which layout is showing. The button names the layout, the popover shows
+ * every option with the live one ticked — no cycling, no guessing what the next
+ * click gives you.
  * @returns {void}
  */
 function applyViewMode() {
@@ -214,9 +208,7 @@ function applyViewMode() {
   document.getElementById("view-list").hidden = !list;
   document.getElementById("view-switcher").hidden = list;
 
-  document.getElementById("view-btn-label").textContent = list
-    ? `Board · ${ROW_LABELS[settings.popupRowStyle] ?? ROW_LABELS.comfortable}`
-    : `Switcher · ${DENSITY_LABELS[settings.previewStyle] ?? "Compact"}`;
+  document.getElementById("view-btn-label").textContent = list ? "Board" : "Switcher";
   document.getElementById("groups").classList.toggle("is-compact-rows", settings.popupRowStyle === "compact");
   // Row density only means something on the board.
   document.querySelectorAll("[data-rows], [data-rows-only]").forEach((el) => { el.hidden = !list; });
@@ -787,8 +779,8 @@ function renderGroupList(shown) {
 }
 
 /**
- * A section heading over board rows, laid out on the rows' own columns.
- * @param {string} timeLabel What the time column means here.
+ * A section heading over board rows.
+ * @param {string} timeLabel What the times on the right mean here.
  * @param {string} title The section name.
  * @param {number} count How many rows follow.
  * @returns {HTMLElement} The heading row.
@@ -797,9 +789,8 @@ function boardHead(timeLabel, title, count) {
   const head = document.createElement("div");
   head.className = "board-head";
   head.innerHTML =
-    `<span>${escapeHtml(timeLabel)}</span>` +
     `<span><span class="board-head-title">${escapeHtml(title)}</span> · ${count}</span>` +
-    `<span>Tabs</span><span class="board-head-status">Status</span>`;
+    `<span>${escapeHtml(timeLabel)}</span>`;
   return head;
 }
 
@@ -849,6 +840,7 @@ function groupChip(g) {
   const chip = document.createElement("button");
   chip.className = "sw-chip" + (active ? " is-active" : "");
   chip.setAttribute("aria-pressed", String(active));
+  chip.title = g.name;
   chip.innerHTML =
     `<span class="sw-chip-dot" style="background:${GROUP_COLOR_HEX[g.color]}"></span>` +
     `<span class="sw-chip-name">${escapeHtml(g.name)}</span>` +
@@ -862,15 +854,10 @@ function groupChip(g) {
  * the same things whichever one you are in — the layouts differ in how they
  * show groups, not in what you are allowed to do to one. Order is fixed for the
  * same reason: the archive button should not move when you switch view.
- *
- * Only `expand` differs, and only in weight: the switcher shows one group and
- * can afford a labelled button, while a list card repeats per group and cannot.
- * Same icon, same tooltip, same last position either way.
  * @param {import("../lib/models.js").TabGroup} group The group to act on.
- * @param {{labelledExpand?: boolean}} [opts] Render expand as a labelled button.
  * @returns {HTMLButtonElement[]} The buttons, in display order.
  */
-function groupActionButtons(group, { labelledExpand = false } = {}) {
+function groupActionButtons(group) {
   const icon = (action, title, svg, onClick, extraClass = "") => {
     const b = document.createElement("button");
     b.className = `icon-btn${extraClass}`;
@@ -899,13 +886,8 @@ function groupActionButtons(group, { labelledExpand = false } = {}) {
         follow.title = followTitle(group);
         return follow;
       }
-      const btn = icon(BASE[item.id] ?? item.id, item.label, item.icon, () => runGroupAction(group, item.id),
+      return icon(BASE[item.id] ?? item.id, item.label, item.icon, () => runGroupAction(group, item.id),
         item.id === "unpin" ? " is-active" : "");
-      if (item.id === "open" && labelledExpand) {
-        btn.className = "sw-expand";
-        btn.innerHTML = `${item.icon}<span>${item.label}</span>`;
-      }
-      return btn;
     });
 
   const more = icon("more", "More actions", ACTION_ICONS.more, (btn) => openGroupMenu(btn, group));
@@ -1075,9 +1057,9 @@ async function setDoneWithUndo(groupId, tabId) {
 function rowNextText(group, next) {
   if (!group.tabs.length) return "No tabs yet";
   if (group.deadline == null) {
-    const resume = group.followNavigation ? resumeTab(group) : null;
-    if (resume) return `Resume: ${resume.title}`;
     if (!group.followNavigation) return `${group.tabs.length} ${group.tabs.length === 1 ? "tab" : "tabs"}`;
+    const last = group.tabs.reduce((a, b) => ((b.lastOpenedAt ?? 0) > (a.lastOpenedAt ?? 0) ? b : a));
+    if (next && last.lastOpenedAt) return `Last opened: ${last.title}`;
   }
   return next ? `Next: ${next.title}` : "Every tab done";
 }
@@ -1101,7 +1083,7 @@ function renderBoardRow(group, { archived = false } = {}) {
   const head = document.createElement("div");
   head.className = "dep-row-head";
 
-  // The time column: a departure for a group with a deadline, the last visit
+  // The time on the right: a departure for a group with a deadline, the last visit
   // for a collection — a collection has nowhere to be by any time.
   const time = document.createElement("div");
   time.className = "dep-row-time";
@@ -1129,15 +1111,13 @@ function renderBoardRow(group, { archived = false } = {}) {
   toggle.innerHTML =
     `<svg class="row-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>` +
     `<span class="row-bar" style="background:${GROUP_COLOR_HEX[group.color]}"></span>` +
-    `<span class="row-name">${escapeHtml(group.name)}</span>` +
+    `<span class="row-title"><span class="row-name">${escapeHtml(group.name)}</span>` +
+    `<span class="row-count mono">${done}/${group.tabs.length}</span></span>` +
     `<span class="row-next">${escapeHtml(nextText)}</span>`;
+  toggle.title = `${group.name}\n${nextText}`;
   toggle.addEventListener("click", () => toggleRow(group.id));
 
-  const count = document.createElement("span");
-  count.className = "row-count mono";
-  count.textContent = `${done}/${group.tabs.length}`;
-
-  head.append(time, toggle, count);
+  head.append(toggle, time);
   // Folded, the actions are one hover away. Unfolded, they move into the
   // row's button bar instead (renderRowBody), so none is offered twice.
   if (!open) {
@@ -1153,9 +1133,8 @@ function renderBoardRow(group, { archived = false } = {}) {
 
 /**
  * An unfolded row's body: its tabs at the chosen tab density, then Open all
- * and + This tab (a collection adds Resume and Random first), and at the far
- * end the row's other actions as icons (pin, archive or restore, expand view).
- * There is no "Continue" here: the tabs are right above, so pick one.
+ * and + This tab, and at the far end the row's other actions as icons.
+ * Nothing here picks a tab for you: they are right above, so pick one.
  * @param {import("../lib/models.js").TabGroup} group The group.
  * @returns {HTMLElement} The body.
  */
@@ -1166,46 +1145,23 @@ function renderRowBody(group) {
 
   const bar = document.createElement("div");
   bar.className = "dep-row-bar";
-  const button = (label, cls, onClick) => {
+  const button = (label, onClick) => {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = cls;
+    b.className = "row-btn";
     b.textContent = label;
     b.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
     return b;
   };
-  if (group.deadline == null) {
-    // A collection: pick up the tab you were last in (if it follows you), or
-    // dip in at random — there is no order to continue in.
-    const resume = group.followNavigation ? resumeTab(group) : null;
-    if (resume) bar.appendChild(button("Resume", "row-btn row-btn-primary", () => openSwitcherTab(group, resume)));
-    if (group.tabs.length) {
-      const random = button("Random", `row-btn row-random${resume ? "" : " row-btn-primary"}`, () => {
-        const pick = pickRandom(group);
-        if (pick) openSwitcherTab(group, pick);
-      });
-      random.title = "Open a random one";
-      bar.appendChild(random);
-    }
-  }
-  // Follow gets words here rather than an icon: unfolded is where people look
-  // at a group closely enough to decide it should keep up with them.
-  const following = !!group.followNavigation;
-  const follow = button("", `row-btn row-follow${following ? " is-on" : ""}`, () => setFollowing(group, !following));
-  follow.innerHTML = `${FOLLOW_SVG}<span>${following ? "Following" : "Follow"}</span>`;
-  follow.setAttribute("aria-pressed", String(following));
-  follow.title = followTitle(group);
-  bar.append(
-    button("Open all", "row-btn", () => openAllTabs(group)),
-    button("+ This tab", "row-btn", () => addCurrentTabToGroup(group)),
-    follow,
-  );
-  // The rest of the row's actions, at the bar's far end. Add-tab and follow
-  // are already buttons on this bar, so their icons are left out.
+  // Add-tab is already a button on this bar, so its icon is left out.
   const icons = document.createElement("div");
   icons.className = "row-icons";
-  icons.append(...groupActionButtons(group).filter((b) => !["add", "follow"].includes(b.dataset.action)));
-  bar.appendChild(icons);
+  icons.append(...groupActionButtons(group).filter((b) => b.dataset.action !== "add"));
+  bar.append(
+    button("Open all", () => openAllTabs(group)),
+    button("+ This tab", () => addCurrentTabToGroup(group)),
+    icons,
+  );
   body.appendChild(bar);
   return body;
 }
@@ -1296,35 +1252,32 @@ function renderSwitcherPanel(panel, group) {
 
   const head = document.createElement("div");
   head.className = "sw-head";
-  head.innerHTML = `
-    <div class="sw-head-id">
-      <div class="sw-head-title">
-        <span class="group-color" style="background:${GROUP_COLOR_HEX[group.color]}"></span>
-        <span class="sw-head-name">${escapeHtml(group.name)}</span>
-      </div>
-      <div class="sw-head-meta">
-        <span class="mono">${group.tabs.length} tabs</span>
-        <span class="sw-head-sep">·</span>
-        <span class="mono sw-head-done">${doneCount}/${group.tabs.length} done</span>
-      </div>
-    </div>
-  `;
-  // No deadline, no departure line: the switcher's meta row stays short.
+  const meta = document.createElement("div");
+  meta.className = "sw-head-meta";
+  // An archived group's chip can be folded away, so it's named here.
+  if (group.archived) {
+    const name = document.createElement("span");
+    name.className = "sw-head-name";
+    name.textContent = name.title = group.name;
+    meta.appendChild(name);
+  }
   if (group.deadline != null) {
-    const sep = document.createElement("span");
-    sep.className = "sw-head-sep";
-    sep.textContent = "·";
     const short = document.createElement("span");
     paintDeparture(short, group, "short");
     const flap = document.createElement("span");
     paintDeparture(flap, group, "flap");
-    head.querySelector(".sw-head-meta").append(sep, short, flap);
+    meta.append(short, flap);
   }
+  const count = document.createElement("span");
+  count.className = "mono";
+  count.textContent = `${doneCount}/${group.tabs.length} done`;
+  meta.appendChild(count);
+  head.appendChild(meta);
   // The panel shows one group at a time, so its actions stay put rather than
   // waiting on hover — there is no repetition here to quieten.
   const actions = document.createElement("div");
   actions.className = "sw-head-actions";
-  actions.append(...groupActionButtons(group, { labelledExpand: true }));
+  actions.append(...groupActionButtons(group));
   head.appendChild(actions);
   panel.appendChild(head);
 
@@ -1482,13 +1435,10 @@ function renderSwitcherTile(group, tab, compact) {
     // A local file's source label is its file name, which is usually its title
     // too — printing both just stutters, so it is dropped when it adds nothing.
     const src = hostOf(tab.url);
-    const metaLine = src && src !== tab.title ? `${src} · ${active}` : active;
-
-    // Minimal hides the meta line (CSS) — put it in the tooltip so nothing is
-    // actually lost, just off the screen.
-    if (settings.previewStyle === "minimal") {
-      tile.title = `${tab.title}\n${metaLine}`;
-    }
+    const site = src && src !== tab.title ? src : "";
+    const metaLine = site || active;
+    // The row has room for the site only; the rest is one hover away.
+    tile.title = `${tab.title}\n${site ? `${site} · ${active}` : active}`;
 
     // Generic globe shown when a tab has no favicon (or it fails to load).
     const globeSvg = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>`;
@@ -1864,9 +1814,6 @@ async function toggleTabDone(group, tab, done) {
   await upsertGroup(group);
   rerender();
 }
-
-/** The follow-navigation icon: a route from one point to another. */
-const FOLLOW_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>`;
 
 /**
  * The follow toggle's tooltip: what it is set to, and what flipping it does.

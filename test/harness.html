@@ -8,15 +8,11 @@
   <title>Tabbit harness</title>
   <style>
     body { margin: 0; background: #0D0D0D; }
-    #surface { width: 560px; }
+    #surface { width: 440px; }
     /* Website previews reflow inside their frames at the app's native type size. */
     html.demo, html.demo body, html.demo #surface { max-width: 100%; }
-    @media (max-width: 480px) {
+    @media (max-width: 430px) {
       .demo body:not([data-surface="panel"]) .view-wrap { display: none; }
-      .demo .board-head, .demo .dep-row-head {
-        grid-template-columns: 68px minmax(0, 1fr) 36px;
-        padding-inline: 4px; column-gap: 4px;
-      }
       .demo .field-row { flex-wrap: wrap; }
       .demo .swatches { flex-wrap: wrap; }
     }
@@ -49,7 +45,7 @@
     // and switches itself into side panel mode. Only the flow file differs.
     const which = ["modal", "options"].includes(params.get("surface")) ? params.get("surface") : "popup";
     const flows = params.get("surface") === "panel" ? "panel" : which;
-    if (flows === "panel") document.getElementById("surface").style.width = "340px";
+    if (flows !== "popup") document.getElementById("surface").style.width = flows === "panel" ? "340px" : "560px";
     const status = document.getElementById("status");
 
     const GROUPS = [
