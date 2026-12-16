@@ -12,7 +12,7 @@
     /* Website previews reflow inside their frames at the app's native type size. */
     html.demo, html.demo body, html.demo #surface { max-width: 100%; }
     @media (max-width: 480px) {
-      .demo .view-wrap { display: none; }
+      .demo body:not([data-surface="panel"]) .view-wrap { display: none; }
       .demo .board-head, .demo .dep-row-head {
         grid-template-columns: 68px minmax(0, 1fr) 36px;
         padding-inline: 4px; column-gap: 4px;

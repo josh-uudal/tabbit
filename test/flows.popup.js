@@ -149,6 +149,9 @@ export async function run(chrome) {
   T("hovering Delete lights it up", zone("delete").classList.contains("is-drop-target"), true);
   zone("delete").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
   await wait(400);
+  T("a drop waits for the drag to end", !!tileOf("g-alpha", "t1"), true);
+  tileOf("g-alpha", "t1").dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+  await wait(400);
   const alphaTabs = async () => (await chrome.storage.local.get("groups")).groups.find((g) => g.id === "g-alpha").tabs.map((t) => t.id);
   const alphaDone = async () => (await chrome.storage.local.get("groups")).groups.find((g) => g.id === "g-alpha").tabs.find((t) => t.id === "t1").done;
   T("dropping on Delete removes the tab", await alphaTabs(), ["t2"]);

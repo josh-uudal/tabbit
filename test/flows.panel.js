@@ -67,7 +67,6 @@ export async function run(chrome) {
 
   // --- panel mode ------------------------------------------------------------------
   T("the body says panel", document.body.dataset.surface, "panel");
-  T("no View menu in the panel", getComputedStyle($("view-btn")).display, "none");
   // Run with &layout=switcher too: the popup's layout choice must not reach the panel.
   T("the panel's list shows whatever the popup's layout", [$("view-list").hidden, $("view-switcher").hidden], [false, true]);
   T("seeded groups are listed", !!rowOf("g-alpha"), true);
@@ -246,8 +245,18 @@ export async function run(chrome) {
   await setGroups(groups().map((g) => g.id === "g-big" ? { ...g, archived: false } : g));
 
   // --- A2 tree and the layout toggle -------------------------------------------
-  T("the layout toggle shows in the panel", getComputedStyle($("panel-layout")).display !== "none", true);
-  T("icons is the default", document.querySelector('[data-panel-layout="icons"]').getAttribute("aria-pressed"), "true");
+  const view = $("view-btn");
+  const viewPop = $("panel-view-pop");
+  const picked = () => [...viewPop.querySelectorAll('[aria-checked="true"]')].map((b) => b.querySelector("b").textContent);
+  T("the View menu starts closed", getComputedStyle(viewPop).display, "none");
+  view.click();
+  T("it opens with the panel's own choices", [getComputedStyle(viewPop).display, getComputedStyle($("view-pop")).display, picked()],
+    ["block", "none", ["Icons", "By deadline"]]);
+  const popBox = viewPop.getBoundingClientRect();
+  T("inside the panel", popBox.left >= 0 && popBox.right <= $("surface").getBoundingClientRect().right, true);
+  viewPop.querySelector('[data-panel-sort="automatic"]').focus();
+  viewPop.querySelector('[data-panel-sort="automatic"]').click();
+  T("picking closes it and gives focus back", [viewPop.hidden, document.activeElement === view], [true, true]);
   document.querySelector('[data-panel-layout="tree"]').click();
   await wait(250);
   const tg = (id) => document.querySelector(`.pt-group[data-group-id="${id}"]`);
@@ -536,17 +545,25 @@ export async function run(chrome) {
   start(alphaIcon(), dtTab);
   T("dragging a tab shows the bar with only what a tab can do", [dropBar.hidden, zoneState()],
     [false, [alpha().tabs[0].done ? "Not done" : "Done", "Delete"]]);
-  T("the bar is only as wide as its areas", dropBar.getBoundingClientRect().width < 260, true);
-  T("and lines up with the dragged icon",
-    Math.abs(dropBar.getBoundingClientRect().left - alphaIcon().getBoundingClientRect().left) <= 1, true);
+  const barRect = dropBar.getBoundingClientRect();
+  T("the bar fills the panel's bottom edge", [barRect.left, barRect.right, barRect.bottom], [0, innerWidth, innerHeight]);
+  T("with targets at least 44px tall", zoneEl("done").getBoundingClientRect().height >= 44, true);
+  T("and covers none of the list", document.querySelector(".app").getBoundingClientRect().bottom <= barRect.top, true);
+  T("a copy of the tab is picked up", document.querySelectorAll(".pn-lift .pn-icon").length, 1);
   T("the bar doesn't animate in the panel", getComputedStyle(dropBar).animationName, "none");
-  const barGap = dropBar.getBoundingClientRect().top - alphaIcon().getBoundingClientRect().bottom;
-  T("it opens right under the dragged icon, not at the far bottom", barGap >= 0 && barGap <= 16, true);
-  T("and stays inside the panel",
-    [dropBar.getBoundingClientRect().left >= 0, dropBar.getBoundingClientRect().right <= innerWidth], [true, true]);
   T("starting a drag opens nothing", opened(), 0);
   end(alphaIcon(), dtTab);
-  T("letting go elsewhere hides it", dropBar.hidden, true);
+  T("letting go elsewhere hides it", [dropBar.hidden, document.querySelector(".pn-lift")], [true, null]);
+  alphaIcon().dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: new DataTransfer(), clientY: innerHeight - 10 }));
+  T("grabbed at the bottom, the bar opens at the top instead", dropBar.getBoundingClientRect().top, 0);
+  await chrome.storage.local.set({ groups: groups().map((g) => g.id === "g-alpha" ? { ...g, name: "Renamed mid-drag" } : g) });
+  const heldIcon = alphaIcon();
+  await wait(350);
+  T("a change elsewhere doesn't redraw under the drag", heldIcon.isConnected, true);
+  end(heldIcon, dtTab);
+  await wait(350);
+  T("but does once it ends", groupName().textContent, "Renamed mid-drag");
+  await setGroups(groups().map((g) => g.id === "g-alpha" ? { ...g, name: alphaName } : g));
   await wait(300);
   T("and changes nothing", alpha().tabs.map((t) => `${t.id}:${t.done}`), alphaTabsBefore);
   alphaIcon().click(); await wait(300);
@@ -623,38 +640,71 @@ export async function run(chrome) {
   T("and dismissing it is final", [$("p-toast").hidden, alpha().archiveUnseen], [true, false]);
   await setGroups(beforeSweep);
 
-  const order = $("panel-sort");
-  const chooseOrder = async (value) => {
-    order.value = value;
-    order.dispatchEvent(new Event("change"));
-    await wait(300);
-  };
+  const orderBtn = (value) => document.querySelector(`[data-panel-sort="${value}"]`);
+  const chooseOrder = async (value) => { orderBtn(value).click(); await wait(300); };
   const ids = () => [...document.querySelectorAll("#groups :is(.pn-group, .pt-group):not(.is-archived)")].map((el) => el.dataset.groupId);
   const autoIds = ids();
-  T("automatic by default", order.value, "automatic");
+  T("automatic by default", orderBtn("automatic").getAttribute("aria-checked"), "true");
   await chooseOrder("manual");
   T("manual starts from the visible order", ids(), autoIds);
-  const grip = () => document.querySelector(".pn-grip");
+  const firstName = () => document.querySelector("#groups :is(.pn-name, .pt-toggle)");
+  T("no handle takes up the row", firstName().parentElement.firstElementChild === firstName(), true);
   const data = new DataTransfer();
-  start(grip(), data);
+  start(firstName(), data);
+  T("a picked-up group can be archived or deleted", [dropBar.hidden, zoneState()], [false, ["Archive", "Delete"]]);
   const target = rowOf(autoIds[1]);
-  for (const type of ["dragover", "drop"]) target.dispatchEvent(new DragEvent(type, {
-    bubbles: true, cancelable: true, dataTransfer: data, clientY: target.getBoundingClientRect().bottom - 1,
+  const targetBox = target.getBoundingClientRect();
+  const liftedHeight = rowOf(autoIds[0]).getBoundingClientRect().height;
+  const overTarget = (type, el = target) => el.dispatchEvent(new DragEvent(type, {
+    bubbles: true, cancelable: true, dataTransfer: data, clientY: targetBox.bottom - 1,
   }));
+  // A hidden tab never advances a transition, so end it by hand.
+  const settle = () => document.getAnimations().forEach((a) => a.finish());
+  overTarget("dragover");
+  T("the rows slide rather than jump", document.getAnimations().length > 0 || matchMedia("(prefers-reduced-motion: reduce)").matches, true);
+  settle();
+  T("the next group slides up to make room", Math.round(targetBox.top - target.getBoundingClientRect().top), Math.round(liftedHeight));
+  T("and the space sits right below it",
+    Math.abs(document.querySelector(".pn-slot").getBoundingClientRect().top - target.getBoundingClientRect().bottom) <= 1, true);
+  overTarget("dragover", zoneEl("archive"));
+  settle();
+  T("over an action, the rows close up again", target.getBoundingClientRect().top, targetBox.top);
+  overTarget("dragover");
+  overTarget("drop");
+  T("a drop leaves the dragged name in place until the drag ends", ids(), autoIds);
+  end(firstName(), data);
   await wait(300);
   const swapped = [autoIds[1], autoIds[0], ...autoIds.slice(2)];
-  T("dragging a grip changes only the panel order", [ids(), groups().map(g => g.id)], [swapped, beforeSweep.map(g => g.id)]);
+  T("dragging a name changes only the panel order", [ids(), groups().map(g => g.id)], [swapped, beforeSweep.map(g => g.id)]);
+  T("and puts everything away", [dropBar.hidden, document.querySelector(".pn-lift, .pn-slot, .is-lifted, .is-sorting")], [true, null]);
   await chooseOrder("automatic");
-  T("automatic restores sorting", [ids(), grip()], [autoIds, null]);
+  T("automatic restores sorting", ids(), autoIds);
   await chooseOrder("manual");
   document.querySelector('[data-panel-layout="tree"]').click(); await wait(300);
   T("tree remembers manual order after switching back", ids(), swapped);
-  grip().focus();
-  grip().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  firstName().focus();
+  firstName().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true }));
   await wait(300);
   T("keyboard reorder persists and keeps focus", [ids(), chrome._local.settings.panelOrder, document.activeElement.closest("[data-group-id]")?.dataset.groupId],
     [autoIds, autoIds, swapped[0]]);
+  const menuActions = () => [...document.querySelectorAll(".gm-menu .menu-item")].map((b) => b.dataset.action);
+  document.querySelector(`.pt-group[data-group-id="${autoIds[0]}"] .pn-menu-btn`).click();
+  T("the first group's menu only moves it down", [menuActions().includes("move-up"), menuActions()[0]], [false, "move-down"]);
+  document.querySelector('.gm-menu [data-action="move-down"]').click(); await wait(300);
+  T("and Move down moves it", ids(), swapped);
+  // Dragging a group with its tabs open moves all of it; a cancelled drag moves nothing.
+  if (firstName().getAttribute("aria-expanded") !== "true") { firstName().click(); await wait(300); }
+  const block = [...document.querySelectorAll(`#groups > [data-group-id="${ids()[0]}"]`)];
+  start(firstName(), data);
+  T("an open tree group is picked up with its tabs", [block.length > 1, document.querySelector(".pn-lift").children.length], [true, block.length]);
+  document.querySelector(".pt-group:not(.is-lifted)").dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: data, clientY: innerHeight - 60 }));
+  end(firstName(), data);
+  await wait(300);
+  T("a cancelled drag changes nothing", [ids(), document.querySelector('#groups [style*="translate"]')], [swapped, null]);
   await chooseOrder("automatic");
+  document.querySelector("#groups .pn-menu-btn").click();
+  T("sorted by deadline, there is nothing to move", menuActions().some((a) => a.startsWith("move-")), false);
+  document.querySelector(".gm-menu .menu-item").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 
   // Handing the toolbar button back to the popup closes the open panel, which
   // the button can no longer toggle.

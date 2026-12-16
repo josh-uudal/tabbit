@@ -145,7 +145,9 @@ function watchStorage() {
       if (now === before) return;
     }
     clearTimeout(storageRedraw);
-    storageRedraw = setTimeout(async () => {
+    storageRedraw = setTimeout(async function redraw() {
+      // Not under a drag: that would remove what's being dragged.
+      if (dragItem) { storageRedraw = setTimeout(redraw, 150); return; }
       settings = await getSettings();
       // Don't redraw the list under the create form; it repaints on the way back.
       if (!document.getElementById("view-main").hidden) await rerender();
@@ -188,7 +190,7 @@ function panelContext(active) {
     toggleDone: async (group, tab, done) => { const { g, t } = await fresh(group, tab); if (t) await toggleTabDone(g, t, done); },
     removeTab: (groupId, tabId) => removeTabFromGroup(groupId, tabId),
     saveSettings: async (patch) => { settings = await updateSettings(patch); },
-    groupMenu: (anchor, group) => openGroupMenu(anchor, group),
+    groupMenu: (anchor, group, moves) => openGroupMenu(anchor, group, moves),
     startDrag: (item, from) => startDrag(item, from),
     endDrag: () => endDrag(),
     tabMenu: (anchor, group, tab) => openTabMenu(anchor, group, tab),
@@ -310,11 +312,11 @@ function reserveRoomFor(pop) {
  * @returns {void}
  */
 function toggleViewPop(show) {
-  const pop = document.getElementById("view-pop");
+  const pop = document.getElementById(SURFACE === "panel" ? "panel-view-pop" : "view-pop");
   const open = show ?? pop.hidden;
   pop.hidden = !open;
   document.getElementById("view-btn").setAttribute("aria-expanded", String(open));
-  reserveRoomFor(open ? pop : null);
+  if (SURFACE === "popup") reserveRoomFor(open ? pop : null);
 }
 
 /**
@@ -378,6 +380,13 @@ function wireStaticControls() {
     toggleViewPop();
   });
   document.getElementById("view-pop").addEventListener("click", (e) => e.stopPropagation());
+  document.getElementById("panel-view-pop").addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!e.target.closest(".view-opt")) return;
+    const hadFocus = e.currentTarget.contains(document.activeElement);
+    toggleViewPop(false);
+    if (hadFocus) document.getElementById("view-btn").focus();
+  });
   document.querySelectorAll(".view-opt[data-layout]").forEach((b) => {
     b.addEventListener("click", () => { setViewMode(b.dataset.layout); toggleViewPop(false); });
   });
@@ -911,10 +920,13 @@ function groupActionButtons(group, { labelledExpand = false } = {}) {
  * @param {HTMLElement|{x: number, y: number}} anchor The ⋯ button, or where a
  *   right-click happened.
  * @param {import("../lib/models.js").TabGroup} group The group.
+ * @param {{items: object[], run: (id: string) => void}} [moves] The side
+ *   panel's Move up and Move down, when the order is yours to set.
  * @returns {void}
  */
-function openGroupMenu(anchor, group) {
-  openFloatingMenu(anchor, groupMenuItems(group, SURFACE), (id) => runGroupAction(group, id), {
+function openGroupMenu(anchor, group, moves) {
+  const items = [...(moves?.items ?? []), ...groupMenuItems(group, SURFACE)];
+  openFloatingMenu(anchor, items, (id) => (id.startsWith("move-") ? moves.run(id) : runGroupAction(group, id)), {
     label: `Actions for ${group.name}`,
     // Reserving room makes the popup window grow, which fires a resize.
     keepOnResize: SURFACE === "popup",
@@ -1591,6 +1603,8 @@ async function addCurrentTabToGroup(group) {
 
 /** @type {DragItem|null} */
 let dragItem = null;
+/** The area the item was dropped on, acted on once the drag has ended. */
+let droppedOn = null;
 
 /**
  * Whether a drop area can take what's being dragged: a tab can be ticked off
@@ -1632,7 +1646,8 @@ function startDrag(item, from) {
 /**
  * Put the drop bar just under the dragged element, its left edge lined up
  * with the element's, or just over it when there's no room below. It never
- * leaves the window. Without an element it sits in the bottom-left corner.
+ * leaves the window. Without an element its place is left to the CSS (the side
+ * panel docks it along the bottom).
  * @param {HTMLElement} bar The drop bar, already shown.
  * @param {HTMLElement} [from] The dragged element.
  * @returns {void}
@@ -1649,14 +1664,20 @@ function placeDropBar(bar, from) {
 }
 
 /**
- * End a drag, dropped or not: hide the bar.
+ * End a drag: hide the bar, and act on the area it was dropped on, if any.
+ * Called on dragend, not on the drop: acting redraws the list, and a dragged
+ * element removed mid-drag never gets its dragend.
  * @returns {void}
  */
 function endDrag() {
+  const item = dragItem;
+  const zone = droppedOn;
   dragItem = null;
+  droppedOn = null;
   const bar = document.getElementById("p-drop");
   bar.hidden = true;
   bar.querySelectorAll(".drop-zone").forEach((z) => z.classList.remove("is-drop-target"));
+  if (item && zone) dropOn(zone, item);
 }
 
 /**
@@ -1698,9 +1719,7 @@ function wireDropBar() {
     zone.addEventListener("dragleave", () => zone.classList.remove("is-drop-target"));
     zone.addEventListener("drop", (e) => {
       e.preventDefault();
-      const item = dragItem;
-      endDrag();
-      if (item && zoneTakes(zone.dataset.zone, item)) dropOn(zone.dataset.zone, item);
+      if (dragItem && zoneTakes(zone.dataset.zone, dragItem)) droppedOn = zone.dataset.zone;
     });
   });
 }

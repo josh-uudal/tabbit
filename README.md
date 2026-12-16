@@ -68,7 +68,7 @@ keep my tabs organized based on their category.
 - **Side panel** *(Chrome, Brave)*. Keep Tabbit open beside the page: every
   group as rows of tab icons or as a compact tree, with search. Drag a tab or a
   group onto *Done*, *Archive* or *Delete*. Groups sort themselves by deadline,
-  or choose *Manual* and put them in your own order. Turn it on under
+  or choose *View → My order* and drag them where you want. Turn it on under
   *Settings → Toolbar button*, or right-click the Tabbit icon → *Open side
   panel*.
 - **The same actions everywhere.** Every group has a **⋯** menu (popup, side

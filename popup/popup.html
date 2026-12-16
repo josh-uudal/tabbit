@@ -16,15 +16,15 @@
         <span class="brand-name">Tabbit</span>
       </div>
       <!-- Side panel only: search every saved tab. Hidden in the popup by panel.css. -->
-      <label class="panel-search" hidden>
+      <label class="panel-search" title="Search tabs (Ctrl K)" hidden>
         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
         <input id="panel-search" type="search" placeholder="Search tabs" aria-label="Search saved tabs" autocomplete="off" />
-        <kbd aria-hidden="true">Ctrl K</kbd>
       </label>
       <div class="header-right">
         <div class="view-wrap">
-          <button id="view-btn" class="btn-view" title="Layout and density" aria-haspopup="true" aria-expanded="false">
+          <button id="view-btn" class="btn-view" title="View" aria-haspopup="true" aria-expanded="false">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+            <svg class="view-btn-panel" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>
             <span id="view-btn-label">View</span>
             <svg class="btn-view-caret" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
           </button>
@@ -74,20 +74,37 @@
               <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
             </button>
           </div>
+          <!-- Side panel only: its own layout and order. Hidden in the popup by panel.css. -->
+          <div id="panel-view-pop" class="view-pop" hidden role="menu" aria-label="View">
+            <span class="view-pop-label">Layout</span>
+            <button type="button" class="view-opt" data-panel-layout="icons" role="menuitemradio" aria-checked="false">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="5" rx="1"/><rect x="10" y="4" width="5" height="5" rx="1"/><rect x="17" y="4" width="4" height="5" rx="1"/><rect x="3" y="14" width="5" height="5" rx="1"/><rect x="10" y="14" width="5" height="5" rx="1"/></svg>
+              <span class="view-opt-text"><b>Icons</b><em>Every tab as a site icon</em></span>
+              <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            </button>
+            <button type="button" class="view-opt" data-panel-layout="tree" role="menuitemradio" aria-checked="false">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M8 10h12M8 14h12M4 19h16"/></svg>
+              <span class="view-opt-text"><b>Tree</b><em>Tabs under each group</em></span>
+              <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            </button>
+            <div class="view-pop-divider"></div>
+            <span class="view-pop-label">Order</span>
+            <button type="button" class="view-opt" data-panel-sort="automatic" role="menuitemradio" aria-checked="false">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              <span class="view-opt-text"><b>By deadline</b><em>Soonest first</em></span>
+              <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            </button>
+            <button type="button" class="view-opt" data-panel-sort="manual" role="menuitemradio" aria-checked="false">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 20V4M4 8l4-4 4 4M16 4v16M12 16l4 4 4-4"/></svg>
+              <span class="view-opt-text"><b>My order</b><em>Drag to arrange</em></span>
+              <svg class="view-opt-tick" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+            </button>
+          </div>
         </div>
         <button id="new-group-btn" class="btn-new btn-new-primary" title="Pick tabs from this window for a new group">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
           New group
         </button>
-        <!-- Side panel only: its two layouts. Hidden in the popup by panel.css. -->
-        <div id="panel-layout" class="panel-layout" role="group" aria-label="Panel layout" hidden>
-          <button type="button" class="panel-layout-btn" data-panel-layout="icons" aria-pressed="true" title="Icons: every tab as a site icon">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="5" rx="1"/><rect x="10" y="4" width="5" height="5" rx="1"/><rect x="17" y="4" width="4" height="5" rx="1"/><rect x="3" y="14" width="5" height="5" rx="1"/><rect x="10" y="14" width="5" height="5" rx="1"/></svg>
-          </button>
-          <button type="button" class="panel-layout-btn" data-panel-layout="tree" aria-pressed="false" title="Tree: tabs listed under each group">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M8 10h12M8 14h12M4 19h16"/></svg>
-          </button>
-        </div>
         <button id="settings-btn" class="btn-icon" title="Settings &amp; backup">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
@@ -100,15 +117,7 @@
 
     <!-- MAIN VIEW: the tag filter and archived row are shared by both layouts -->
     <section id="view-main" class="view">
-      <div class="panel-tools">
-        <div id="tag-filter" class="tag-filter" hidden></div>
-        <label class="panel-sort" hidden>Order
-          <select id="panel-sort" aria-label="Group order">
-            <option value="automatic">Automatic</option>
-            <option value="manual">Manual</option>
-          </select>
-        </label>
-      </div>
+      <div id="tag-filter" class="tag-filter" hidden></div>
 
       <!-- LIST: every group, every tab, dense rows -->
       <div id="view-list">
