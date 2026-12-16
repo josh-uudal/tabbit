@@ -24,11 +24,12 @@ import { resumeTab, pickRandom } from "../lib/collections.js";
 import { renderPanel } from "./panel.js";
 import {
   groupMenuItems, tabMenuItems, ACTION_ICONS, setGroupArchived, revertArchive,
-  deleteGroupWithSnapshot, restoreDeletedGroup, releaseDeletedGroup,
+  deleteGroupWithSnapshot, restoreDeletedGroup, releaseDeletedGroup, autoArchiveNotice,
 } from "../lib/group-actions.js";
 import { openFloatingMenu } from "../lib/group-menu.js";
 import { computeReminderTimes } from "../lib/reminders.js";
 import { paintReminderLine } from "../lib/reminder-line.js";
+import { attachDatePicker } from "../lib/date-picker.js";
 
 /**
  * Where this page is running. The side panel loads the same page with
@@ -82,25 +83,11 @@ let focusRowId = null;
 /** The groups on the board right now, by id, for keyboard actions. */
 let boardGroups = new Map();
 
-/** Clocks painted before this moment (performance.now) flip in; see intro(). */
-let introUntil = 0;
-/**
- * Paint options for a clock: spin it into place while the page is still on
- * its first load, paint it plainly ever after. Re-renders and the ticker
- * should swap numbers quietly; only opening the page earns the flip.
- * @returns {{flip: boolean}} Options for paintDeparture.
- */
-function intro() {
-  return { flip: performance.now() < introUntil };
-}
-
 /**
  * Entry point: load settings, wire controls, and render.
  * @returns {Promise<void>}
  */
 async function init() {
-  // The popup's first render is the only one that flips its clocks in.
-  introUntil = performance.now() + 1500;
   document.body.dataset.surface = SURFACE;
   settings = await getSettings();
   form.mode = settings.defaultMode;
@@ -111,10 +98,27 @@ async function init() {
   wireStaticControls();
   applyViewMode();
   await renderMain();
-  paintClock();
-  // A popup left open keeps counting: the clock and every countdown on it.
-  setInterval(() => { paintClock(); refreshDepartures(); }, 1000);
+  // A popup left open keeps counting down.
+  setInterval(() => refreshDepartures(), 1000);
   if (SURFACE === "panel") watchStorage();
+  await announceAutoArchived();
+}
+
+/**
+ * Say which groups were archived in the background since the user last looked.
+ * Waits its turn if another toast is up: that one may be holding an Undo.
+ * @returns {Promise<void>}
+ */
+async function announceAutoArchived() {
+  const notice = await autoArchiveNotice();
+  noticeWaiting = !!notice && !document.getElementById("p-toast").hidden;
+  if (!notice || noticeWaiting) return;
+  showToast(notice.message, {
+    actionLabel: "Restore",
+    onAction: async () => { await notice.restore(); await rerender(); },
+    onExpire: () => (leaving ? undefined : notice.seen()),
+    duration: 10000,
+  });
 }
 
 /** Pending redraw after a storage change, so a burst of writes paints once. */
@@ -144,7 +148,8 @@ function watchStorage() {
     storageRedraw = setTimeout(async () => {
       settings = await getSettings();
       // Don't redraw the list under the create form; it repaints on the way back.
-      if (!document.getElementById("view-main").hidden) rerender();
+      if (!document.getElementById("view-main").hidden) await rerender();
+      await announceAutoArchived();
     }, 150);
   });
 }
@@ -163,9 +168,10 @@ function closesPanel(change) {
 /**
  * What the side panel's renderers may do, wired to the popup's own actions,
  * each acting on the group as stored now rather than as last drawn.
+ * @param {object[]} active All active groups, including those hidden by a tag.
  * @returns {import("./panel.js").PanelContext}
  */
-function panelContext() {
+function panelContext(active) {
   // The panel stays open beside a service worker that writes groups too, so
   // the group it drew may be stale by the time you click: act on a fresh read.
   const fresh = async (group, tab) => {
@@ -175,6 +181,7 @@ function panelContext() {
   };
   return {
     settings,
+    active,
     openTab: async (group, tab) => { const { g, t } = await fresh(group, tab); if (t) await openSwitcherTab(g, t); },
     openGroup: (groupId) => openGroupDetail(groupId),
     addCurrentTab: async (group) => { const { g } = await fresh(group); if (g) await addCurrentTabToGroup(g); },
@@ -186,17 +193,6 @@ function panelContext() {
     endDrag: () => endDrag(),
     tabMenu: (anchor, group, tab) => openTabMenu(anchor, group, tab),
   };
-}
-
-/**
- * Paint the header clock as local HH:MM — the board's own time, so "17:58
- * left" has something to be measured against.
- * @returns {void}
- */
-function paintClock() {
-  const d = new Date();
-  document.getElementById("clock").textContent =
-    `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
 /** Labels for the header button, so the current view reads without opening it. */
@@ -364,12 +360,13 @@ function wireStaticControls() {
   document.getElementById("f-count-dec").addEventListener("click", () => stepCount(-1));
   document.getElementById("f-count-inc").addEventListener("click", () => stepCount(1));
   document.getElementById("f-deadline").addEventListener("input", syncReminderLine);
+  attachDatePicker(document.getElementById("f-deadline"));
 
   document.getElementById("settings-btn").addEventListener("click", () => chrome.runtime.openOptionsPage());
   document.getElementById("groups").addEventListener("keydown", onBoardKey);
   wireDropBar();
   // Closing the popup is not a reason to leave a removed tab's preview pinned.
-  window.addEventListener("pagehide", flushToastExpire);
+  window.addEventListener("pagehide", () => { leaving = true; flushToastExpire(); });
 
   document.getElementById("archived-toggle").addEventListener("click", () => {
     archivedExpanded = !archivedExpanded;
@@ -745,12 +742,11 @@ async function renderMain() {
   renderTagFilter(active);
   renderArchived(archived);
 
-  const shown = sortGroups(
-    activeTagFilter ? active.filter((g) => g.tags.includes(activeTagFilter)) : active
-  );
+  const sorted = sortGroups(active);
+  const shown = activeTagFilter ? sorted.filter((g) => g.tags.includes(activeTagFilter)) : sorted;
   document.getElementById("sw-empty").hidden = groups.length > 0;
 
-  if (SURFACE === "panel") renderPanel(shown, panelContext(), sortGroups(archived));
+  if (SURFACE === "panel") renderPanel(shown, panelContext(sorted), sortGroups(archived));
   else if (viewMode === "list") renderGroupList(shown);
   else renderSwitcher(shown, archived);
 }
@@ -768,7 +764,7 @@ function renderGroupList(shown) {
   const departures = shown.filter((g) => g.deadline != null).sort((a, b) => compareDepartures(a, b));
   const collections = shown.filter((g) => g.deadline == null);
   if (departures.length) {
-    wrap.appendChild(boardHead("Due in", "Departures", departures.length));
+    wrap.appendChild(boardHead("Due in", "Deadlines", departures.length));
     departures.forEach((g) => wrap.appendChild(renderBoardRow(g)));
   }
   if (collections.length) {
@@ -1102,14 +1098,14 @@ function renderBoardRow(group, { archived = false } = {}) {
   const status = document.createElement("span");
   status.className = "dep-row-status";
   if (group.deadline != null) {
-    paintDeparture(clock, group, "short", intro());
+    paintDeparture(clock, group, "short");
     paintDeparture(status, group, "flap");
   } else {
     const visit = visitStatus(group.lastOpenedAt ?? null);
     clock.classList.add("dep-visit");
-    paintVisit(clock, group.lastOpenedAt ?? null, "short", intro());
+    paintVisit(clock, group.lastOpenedAt ?? null, "short");
     status.classList.add("dep-visit-status");
-    status.textContent = visit.status;
+    status.textContent = visit.flap;
   }
   time.append(clock, status);
 
@@ -1307,7 +1303,7 @@ function renderSwitcherPanel(panel, group) {
     sep.className = "sw-head-sep";
     sep.textContent = "·";
     const short = document.createElement("span");
-    paintDeparture(short, group, "short", intro());
+    paintDeparture(short, group, "short");
     const flap = document.createElement("span");
     paintDeparture(flap, group, "flap");
     head.querySelector(".sw-head-meta").append(sep, short, flap);
@@ -1762,16 +1758,20 @@ async function removeTabFromGroup(groupId, tabId) {
 let toastTimer = null;
 /** Side-effect to commit when the current toast expires without being undone. */
 let toastExpire = null;
+/** Whether the page is closing. A notice cut short that way hasn't been read, so it shows again. */
+let leaving = false;
+/** Whether an auto-archive notice is held back until the current toast closes. */
+let noticeWaiting = false;
 
 /**
  * Run and clear any pending toast side-effect (the "commit" of a soft action).
- * @returns {void}
+ * @returns {Promise<void>|void} Whatever the side-effect returns, to wait on.
  */
 function flushToastExpire() {
   if (!toastExpire) return;
   const fn = toastExpire;
   toastExpire = null;
-  fn();
+  return fn();
 }
 
 /**
@@ -1788,6 +1788,7 @@ function showToast(message, { actionLabel, onAction, onExpire = null, duration =
   const msg = document.createElement("span");
   msg.className = "toast-msg";
   msg.textContent = message;
+  msg.title = message; // a long group name gets cut off
   el.appendChild(msg);
   if (actionLabel && onAction) {
     const btn = document.createElement("button");
@@ -1826,7 +1827,9 @@ function dismissToast() {
   if (el.hidden) return false;
   clearTimeout(toastTimer);
   el.hidden = true;
-  flushToastExpire();
+  const committed = flushToastExpire();
+  // After the commit: closing the notice itself must mark it read first.
+  if (noticeWaiting) Promise.resolve(committed).then(announceAutoArchived);
   return true;
 }
 

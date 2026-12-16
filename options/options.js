@@ -1,7 +1,7 @@
 /**
- * @file The extension's options page. Currently holds preview-related settings:
- * a toggle to stop capturing page screenshots (to save storage) and a button to
- * clear the cached previews on demand.
+ * @file The extension's options page. Holds the theme, what the toolbar
+ * button opens, backup, a toggle to stop capturing page screenshots (to save
+ * storage) and a button to clear the cached previews on demand.
  * @module options/options
  */
 
@@ -70,29 +70,23 @@ async function onImportFile(e) {
 }
 
 /**
- * The Toolbar button card: popup or side panel. Shown only where the browser
- * gives extensions a side panel; the service worker applies the change.
- * @param {"popup"|"sidepanel"} current The saved choice.
- * @returns {void}
+ * Wire a two-way choice as a radio group: only the chosen option is in the tab
+ * order, and the arrow keys move between options, picking as they go.
+ * @param {string} key The data attribute holding each button's value, camelCase.
+ * @param {string} current The saved value.
+ * @param {(value: string) => Promise<void>} onPick Saves a new value.
+ * @returns {(value: string) => void} Reflect a saved choice without writing it back.
  */
-function wireToolbarSetting(current) {
-  if (!hasSidePanel(chrome)) return;
-  document.getElementById("opt-toolbar-card").hidden = false;
-  showShortcut();
-  const buttons = [...document.querySelectorAll("[data-toolbar]")];
-  // A radio group: only the chosen option is in the tab order, and the arrow
-  // keys move between options, picking as they go.
+function wireChoice(key, current, onPick) {
+  const attr = key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  const buttons = [...document.querySelectorAll(`[data-${attr}]`)];
   const reflect = (value) => buttons.forEach((b) => {
-    const on = b.dataset.toolbar === value;
+    const on = b.dataset[key] === value;
     b.setAttribute("aria-checked", String(on));
     b.tabIndex = on ? 0 : -1;
   });
-  const pick = async (b) => {
-    reflect(b.dataset.toolbar);
-    await updateSettings({ toolbarAction: b.dataset.toolbar });
-    toast(b.dataset.toolbar === "sidepanel" ? "The Tabbit icon now opens the side panel" : "The Tabbit icon now opens the popup");
-  };
-  reflect(current === "sidepanel" ? "sidepanel" : "popup");
+  const pick = (b) => { reflect(b.dataset[key]); return onPick(b.dataset[key]); };
+  reflect(current);
   buttons.forEach((b, i) => {
     b.addEventListener("click", () => pick(b));
     b.addEventListener("keydown", (e) => {
@@ -103,6 +97,23 @@ function wireToolbarSetting(current) {
       to.focus();
       pick(to);
     });
+  });
+  return reflect;
+}
+
+/**
+ * The Toolbar button card: popup or side panel. Shown only where the browser
+ * gives extensions a side panel; the service worker applies the change.
+ * @param {"popup"|"sidepanel"} current The saved choice.
+ * @returns {void}
+ */
+function wireToolbarSetting(current) {
+  if (!hasSidePanel(chrome)) return;
+  document.getElementById("opt-toolbar-card").hidden = false;
+  showShortcut();
+  wireChoice("toolbar", current === "sidepanel" ? "sidepanel" : "popup", async (value) => {
+    await updateSettings({ toolbarAction: value });
+    toast(value === "sidepanel" ? "The Tabbit icon now opens the side panel" : "The Tabbit icon now opens the popup");
   });
 }
 
@@ -124,6 +135,12 @@ async function init() {
   await refreshCacheTotal();
 
   wireToolbarSetting(settings.toolbarAction);
+  // lib/theme.js repaints every open page when the setting changes.
+  const themeName = (value) => value === "light" ? "light" : "dark";
+  const reflectTheme = wireChoice("themeChoice", themeName(settings.theme), (theme) => updateSettings({ theme }));
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes.settings) reflectTheme(themeName(changes.settings.newValue?.theme));
+  });
 
   captureEl.addEventListener("change", async () => {
     await updateSettings({ capturePreviews: captureEl.checked });

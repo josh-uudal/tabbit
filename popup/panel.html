@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <script src="../lib/theme.js"></script>
   <link rel="stylesheet" href="popup.css" />
   <link rel="stylesheet" href="panel.css" />
 </head>
@@ -13,7 +14,6 @@
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">T</span>
         <span class="brand-name">Tabbit</span>
-        <span id="clock" class="brand-clock" aria-hidden="true"></span>
       </div>
       <!-- Side panel only: search every saved tab. Hidden in the popup by panel.css. -->
       <label class="panel-search" hidden>
@@ -100,7 +100,15 @@
 
     <!-- MAIN VIEW: the tag filter and archived row are shared by both layouts -->
     <section id="view-main" class="view">
-      <div id="tag-filter" class="tag-filter" hidden></div>
+      <div class="panel-tools">
+        <div id="tag-filter" class="tag-filter" hidden></div>
+        <label class="panel-sort" hidden>Order
+          <select id="panel-sort" aria-label="Group order">
+            <option value="automatic">Automatic</option>
+            <option value="manual">Manual</option>
+          </select>
+        </label>
+      </div>
 
       <!-- LIST: every group, every tab, dense rows -->
       <div id="view-list">

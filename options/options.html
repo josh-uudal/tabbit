@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <script src="../lib/theme.js"></script>
   <link rel="stylesheet" href="options.css" />
 </head>
 <body>
@@ -13,6 +14,18 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
     </header>
+
+    <section class="opt-card">
+      <h2 class="opt-card-title">Appearance</h2>
+
+      <div class="opt-row">
+        <span class="opt-row-label" id="opt-theme-label">Theme</span>
+        <span class="opt-seg" role="radiogroup" aria-labelledby="opt-theme-label">
+          <button type="button" class="opt-seg-btn" role="radio" data-theme-choice="dark" aria-checked="true">Dark</button>
+          <button type="button" class="opt-seg-btn" role="radio" data-theme-choice="light" aria-checked="false">Light</button>
+        </span>
+      </div>
+    </section>
 
     <!-- Hidden by options.js where the browser has no side panel (Opera GX). -->
     <section class="opt-card" id="opt-toolbar-card" hidden>

@@ -46,5 +46,23 @@ export async function run(chrome) {
   await wait(100);
   T("a click still picks", [radio("popup").getAttribute("aria-checked"), chrome._local.settings.toolbarAction], ["true", "popup"]);
 
+  // --- theme ----------------------------------------------------------------------------
+  const theme = (v) => document.querySelector(`[data-theme-choice="${v}"]`);
+  const look = () => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor, localStorage.getItem("tabbit-theme")];
+  const initial = chrome._local.settings.theme ?? "dark";
+  T("the saved theme is selected at startup", [theme(initial).getAttribute("aria-checked"), ...look()],
+    ["true", initial, initial === "light" ? "rgb(250, 247, 240)" : "rgb(11, 10, 8)", initial]);
+  theme("light").click();
+  await wait(100);
+  T("light repaints the page and is kept for the next one", [chrome._local.settings.theme, ...look()], ["light", "light", "rgb(250, 247, 240)", "light"]);
+  key(theme("light"), "ArrowLeft");
+  await wait(100);
+  T("and back with the keyboard", [chrome._local.settings.theme, ...look()], ["dark", "dark", "rgb(11, 10, 8)", "dark"]);
+  await chrome.storage.local.set({ settings: { ...chrome._local.settings, theme: "light" } });
+  await wait(100);
+  T("an external change updates selection and tab order",
+    ["dark", "light"].map((v) => [theme(v).getAttribute("aria-checked"), theme(v).tabIndex]),
+    [["false", -1], ["true", 0]]);
+
   return { pass, fail, lines };
 }

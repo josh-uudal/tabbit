@@ -29,7 +29,7 @@ body { min-height: 100vh; }
    Switching groups used to mean going back to the popup and opening another
    tab. The rail is narrow enough that the tab list still owns the page. */
 .sidebar {
-  flex: 0 0 254px; width: 254px;
+  flex: 0 0 262px; width: 262px;
   position: sticky; top: 0; align-self: flex-start;
   height: 100vh; overflow-y: auto;
   box-sizing: border-box;
@@ -55,7 +55,7 @@ body { min-height: 100vh; }
   cursor: pointer; text-align: left;
 }
 .side-search:hover { background: var(--bg-hover); color: var(--text-secondary); }
-.side-search:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.side-search:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-line); }
 .side-search > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-search svg { flex: none; }
 
@@ -67,7 +67,7 @@ body { min-height: 100vh; }
   font-family: var(--font-ui); font-size: var(--text-md); color: var(--text-secondary);
 }
 .side-action:hover { background: var(--bg-card); color: var(--text-primary); }
-.side-action:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.side-action:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-line); }
 .side-action svg { flex: none; color: var(--text-tertiary); }
 .side-action:hover svg { color: var(--accent-text); }
 
@@ -91,23 +91,23 @@ body { min-height: 100vh; }
   cursor: pointer; text-align: left;
 }
 .side-item:hover { background: var(--bg-card); color: var(--text-primary); }
-/* Lifted, not amber: amber means "boarding" here, and a selected row sitting
+/* Lifted, not amber: amber means "due soon" here, and a selected row sitting
    behind a Delayed countdown would drop it below text contrast. */
 .side-item.is-active {
   background: var(--bg-hover); border-color: var(--border-strong);
   color: var(--text-primary); font-weight: 500;
 }
-.side-item:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.side-item:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-line); }
 .side-dot { width: 9px; height: 9px; border-radius: 3px; flex: none; }
-/* Fixed width, so names line up down the departures list. */
-.side-due { flex: none; width: 56px; font-size: var(--text-sm); }
+/* Fixed width, so names line up down the list. */
+.side-due { flex: none; width: 68px; font-size: var(--text-sm); }
 .side-head + .side-item { margin-top: 2px; }
 .side-item + .side-head { margin-top: var(--space-4); }
 .side-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-count { flex: none; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-tertiary); }
 .side-item.is-active .side-count { color: var(--text-secondary); }
-.side-item.is-archived { opacity: 0.6; }
-.side-item.is-archived:hover { opacity: 1; }
+.side-item.is-archived:not(:hover) { color: var(--text-tertiary); }
+.side-item.is-archived:not(:hover) .side-dot { opacity: 0.5; }
 /* Marked, not dimmed: a group on the board is still a group you can open. */
 .side-onboard { display: flex; flex: none; color: var(--accent-text); }
 .side-board-icon { flex: none; color: var(--text-tertiary); }
@@ -128,7 +128,7 @@ body { min-height: 100vh; }
   color: var(--text-tertiary);
 }
 .side-archived-head:hover { background: var(--bg-card); color: var(--text-secondary); }
-.side-archived-head:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.side-archived-head:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-line); }
 .side-archived-head > span:first-of-type { flex: 1; }
 .side-archived-chevron { flex: none; transition: transform 0.15s ease; }
 .side-archived-head.is-open .side-archived-chevron { transform: rotate(90deg); }
@@ -141,14 +141,17 @@ body { min-height: 100vh; }
   margin-bottom: var(--space-4);
   border-bottom: 0.5px solid var(--border);
 }
-.head-row { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.head-row, .head-identity { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+/* Wrap the actions together before the sidebar and buttons squeeze out the title. */
+.head-row { flex-wrap: wrap; }
+.head-identity { flex: 1 1 310px; }
 
 .group-color {
   width: 14px; height: 14px; padding: 0; flex: none;
   border-radius: 4px; border: 0.5px solid rgba(255, 255, 255, 0.14);
   cursor: pointer;
 }
-.group-color:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.group-color:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-line); }
 
 /* Click-to-rename: the title is the input, there is no separate name field. */
 .head-name {
@@ -158,14 +161,14 @@ body { min-height: 100vh; }
   border-radius: var(--radius-sm); cursor: text;
 }
 .head-name:hover { background: var(--bg-card); }
-.head-name:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.head-name:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-line); }
 .head-name-input {
   margin-left: -6px; padding: 2px 6px; min-width: 0; flex: 0 1 460px;
   font-family: var(--font-ui); font-size: var(--text-xl); font-weight: 500;
   color: var(--text-primary); background: var(--bg-card);
-  border: 0.5px solid var(--accent); border-radius: var(--radius-sm);
+  border: 0.5px solid var(--accent-line); border-radius: var(--radius-sm);
 }
-.head-name-input:focus { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.head-name-input:focus { outline: none; box-shadow: 0 0 0 2px var(--accent-line); }
 .head-name-input[hidden] { display: none; }
 
 .group-badge {
@@ -173,7 +176,7 @@ body { min-height: 100vh; }
   padding: 3px 9px; border-radius: var(--radius-sm); flex: none;
 }
 
-.head-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: none; }
+.head-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; max-width: 100%; }
 /* Same story as .tabs-search: display:flex on the class beats the [hidden]
    attribute, which left "More actions" on the board — where its menu acted on
    whichever group the page was opened on, not any column you can see. */
@@ -213,7 +216,7 @@ body { min-height: 100vh; }
 }
 .btn-head-ghost:hover { background: var(--bg-hover); color: var(--text-primary); }
 .btn-head-ghost[hidden] { display: none; }
-.btn-head-ghost.is-active { color: var(--text-primary); border-color: var(--accent-dim); }
+.btn-head-ghost.is-active { color: var(--text-primary); border-color: var(--accent-line); }
 .btn-head-ghost:disabled { opacity: 0.45; cursor: default; }
 .btn-head-ghost:disabled:hover { background: var(--bg-card); color: var(--text-secondary); }
 
@@ -223,7 +226,7 @@ body { min-height: 100vh; }
    last had open — numbers that describe nothing you're currently looking at. */
 .head-status[hidden] { display: none; }
 /* The status row is two columns: what this group is (summary, progress) on
-   the left, when it leaves on the right — the board's big clock. */
+   the left, when it leaves on the right . */
 .head-status {
   display: grid; grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas: "summary dep" "progress dep";
@@ -259,16 +262,16 @@ body { min-height: 100vh; }
 }
 .follow-chip:hover { background: var(--bg-card); color: var(--text-secondary); }
 .follow-chip[aria-pressed="true"] {
-  background: var(--accent-soft); border-color: var(--accent-dim); color: var(--accent-text);
+  background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-text);
 }
 .follow-chip[aria-pressed="true"]:hover { filter: brightness(1.15); }
 .bars { display: contents; }
 .bars > .bar-block { grid-area: progress; max-width: 420px; }
 .dep-block { grid-area: dep; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .dep-block .bar-head { gap: var(--space-3); }
-#m-dep-tiles { font-size: var(--text-board); }
+#m-dep-clock { font-size: var(--text-board); }
 @media (max-width: 720px) {
-  #m-dep-tiles { font-size: var(--text-xl); }
+  #m-dep-clock { font-size: var(--text-xl); }
 }
 .bar-block { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .bar-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
@@ -279,7 +282,7 @@ body { min-height: 100vh; }
   background: var(--bg-surface);
   border: 0.5px solid var(--border-strong);
   border-radius: var(--radius-md);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 14px 36px var(--shadow);
 }
 .popover[hidden] { display: none; }
 .popover-color { top: 40px; left: 0; padding: var(--space-3); }
@@ -294,8 +297,9 @@ body { min-height: 100vh; }
 .menu-item svg { flex: none; }
 .menu-divider { height: 0.5px; background: var(--border); margin: 4px 6px; }
 .menu-danger { color: var(--danger); }
-.menu-danger:hover { background: var(--danger); color: var(--on-accent); }
-.menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.menu-danger:hover { background: var(--danger); color: var(--on-status); }
+.menu-item:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.menu-danger:hover:focus-visible { outline-color: var(--on-status); }
 
 /* Beside the name of an archived group: it's out of the main lists, and its
    ⋯ menu says Restore. Sentence case in markup, uppercased here. */
@@ -341,7 +345,7 @@ body { min-height: 100vh; }
   display: flex; align-items: center; gap: 4px;
   font-size: var(--text-sm); color: var(--text-secondary); margin-bottom: 6px;
 }
-.optional { color: var(--text-faint); }
+.optional { color: var(--text-tertiary); }
 .hint {
   display: inline-flex; align-items: center; justify-content: center;
   width: 14px; height: 14px;
@@ -364,19 +368,19 @@ body { min-height: 100vh; }
 input[type="text"], input[type="number"], input[type="datetime-local"] {
   width: 100%; box-sizing: border-box;
   font-family: var(--font-ui); font-size: var(--text-md); color: var(--text-primary);
-  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  background: var(--bg-card); border: 1px solid var(--field-border);
   border-radius: var(--radius-md); padding: 9px 11px;
 }
 input.mono { font-family: var(--font-mono); }
-input:focus { outline: none; border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
-input::placeholder { color: var(--text-faint); }
+input:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-line); }
+input::placeholder { color: var(--text-tertiary); }
 
 /* Custom number stepper — themed replacement for the native spin buttons,
    which render light-on-dark and break the look. */
 .stepper {
   display: inline-flex; align-items: stretch;
   background: var(--bg-card);
-  border: 0.5px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-md);
   overflow: hidden;
 }
@@ -388,7 +392,7 @@ input::placeholder { color: var(--text-faint); }
   transition: background 0.12s ease, color 0.12s ease;
 }
 .stepper-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
-.stepper-btn:active:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.stepper-btn:active:not(:disabled) { background: var(--accent-soft); color: var(--accent-text); }
 .stepper-btn:disabled { color: var(--text-faint); cursor: not-allowed; }
 .stepper-val {
   width: 40px; box-sizing: border-box;
@@ -398,7 +402,7 @@ input::placeholder { color: var(--text-faint); }
   padding: 9px 0; cursor: default;
 }
 .stepper-val:focus { outline: none; box-shadow: none; }
-.stepper:focus-within { border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
+.stepper:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-line); }
 
 .swatches { display: flex; gap: 6px; flex-wrap: wrap; }
 .swatch {
@@ -406,7 +410,7 @@ input::placeholder { color: var(--text-faint); }
   cursor: pointer; border: 2px solid transparent;
 }
 .swatch.is-active { border-color: var(--text-primary); }
-.swatch:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.swatch:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-line); }
 
 .toggle { display: flex; gap: 4px; }
 .toggle-opt {
@@ -442,15 +446,15 @@ input::placeholder { color: var(--text-faint); }
 /* Tag editor: chips + an inline add input, all inside one input-like box. */
 .tag-edit {
   display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
-  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  background: var(--bg-card); border: 1px solid var(--field-border);
   border-radius: var(--radius-md); padding: 6px 8px;
 }
-.tag-edit:focus-within { border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tag-edit:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-line); }
 .tag-chips { display: contents; }
 .tag-chip {
   display: inline-flex; align-items: center; gap: 4px;
   background: var(--accent-soft); color: var(--text-primary);
-  border: 0.5px solid var(--accent-dim);
+  border: 0.5px solid var(--accent-line);
   border-radius: var(--radius-sm); padding: 2px 4px 2px 8px;
   font-size: var(--text-xs); white-space: nowrap;
 }
@@ -532,12 +536,12 @@ input::placeholder { color: var(--text-faint); }
   white-space: nowrap;
 }
 .control-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
-.control-btn.is-active { color: var(--accent-text); border-color: var(--accent); }
+.control-btn.is-active { color: var(--accent-text); border-color: var(--accent-line); }
 
 .select {
   width: 100%; box-sizing: border-box;
   font-family: var(--font-ui); font-size: var(--text-sm); color: var(--text-primary);
-  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  background: var(--bg-card); border: 1px solid var(--field-border);
   border-radius: var(--radius-md); padding: 7px 10px;
   appearance: none;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236B6B75' stroke-width='2' stroke-linecap='round'><path d='M6 9l6 6 6-6'/></svg>");
@@ -546,7 +550,7 @@ input::placeholder { color: var(--text-faint); }
   background-size: 14px;
   padding-right: 28px;
 }
-.select:focus { outline: none; border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
+.select:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-line); }
 
 /* --- Tabs list --- */
 /* Same story as .head-status: display:flex on the class beats the [hidden]
@@ -575,7 +579,7 @@ input::placeholder { color: var(--text-faint); }
 /* Lit while a dragged card is over it — drop here to change the tab's state. */
 .tab-section-head.is-drop-target {
   background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
   border-radius: var(--radius-sm);
   color: var(--text-primary);
 }
@@ -627,12 +631,12 @@ input::placeholder { color: var(--text-faint); }
 .tabs-search {
   display: flex; align-items: center; gap: 7px;
   background: var(--bg-card);
-  border: 0.5px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-md);
   padding: 0 9px; margin-bottom: var(--space-3);
   color: var(--text-faint);
 }
-.tabs-search:focus-within { border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tabs-search:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-line); }
 .tabs-search svg { flex: none; }
 .tabs-search input {
   flex: 1; min-width: 0;
@@ -647,6 +651,7 @@ input::placeholder { color: var(--text-faint); }
   background: transparent; border: none; border-radius: var(--radius-sm);
   color: var(--text-tertiary); cursor: pointer;
 }
+.tabs-search-clear[hidden] { display: none; }
 .tabs-search-clear:hover { color: var(--text-primary); background: var(--bg-hover); }
 
 /* The class's display:flex would otherwise beat the [hidden] attribute, leaving
@@ -656,7 +661,7 @@ input::placeholder { color: var(--text-faint); }
   display: flex; align-items: center; gap: var(--space-2);
   margin-bottom: var(--space-3); padding: 8px 10px;
   background: var(--accent-soft);
-  border: 0.5px solid var(--accent-dim);
+  border: 0.5px solid var(--accent-line);
   border-radius: var(--radius-md);
   font-size: var(--text-sm); color: var(--text-secondary);
 }
@@ -689,7 +694,7 @@ input::placeholder { color: var(--text-faint); }
 }
 .tab-card:hover { border-color: var(--border-strong); }
 .tab-card.is-selected {
-  border-color: var(--accent);
+  border-color: var(--accent-line);
   background: var(--accent-soft);
 }
 /* The selected tint lifts the background, so metadata that was legible on a
@@ -697,7 +702,7 @@ input::placeholder { color: var(--text-faint); }
    focused on must not be the hardest one to read. */
 .tab-card.is-selected .tab-card-meta,
 .tab-card.is-selected .tab-card-meta span { color: var(--text-secondary); }
-.tab-card.done .tab-card-title { text-decoration: line-through; opacity: 0.55; }
+.tab-card.done .tab-card-title { text-decoration: line-through; color: var(--text-tertiary); }
 
 /* Favicon shown in place of a thumbnail in compact/minimal cards. */
 .tab-card-fav {
@@ -725,7 +730,7 @@ input::placeholder { color: var(--text-faint); }
   border-radius: var(--radius-sm);
 }
 .tabs-stack.is-compact .tab-card:hover { background: var(--bg-card); border-color: transparent; }
-.tabs-stack.is-compact .tab-card.is-selected { background: var(--accent-soft); border-color: var(--accent); }
+.tabs-stack.is-compact .tab-card.is-selected { background: var(--accent-soft); border-color: var(--accent-line); }
 .tabs-stack.is-compact .tab-card-title { font-size: var(--text-md); margin-bottom: 0; }
 
 /* Every rule that resizes a `.check` has to out-specify the base rule in
@@ -758,12 +763,12 @@ input::placeholder { color: var(--text-faint); }
   --check-stroke: 2.5px;
 }
 .tab-card input[type="checkbox"].check:hover {
-  border-color: var(--accent);
+  border-color: var(--accent-line);
   box-shadow: 0 0 0 4px var(--accent-soft);
 }
 /* The resting border above out-specifies the base rule's checked colour, so
    the accent has to be restated here. */
-.tab-card input[type="checkbox"].check:checked { border-color: var(--accent); }
+.tab-card input[type="checkbox"].check:checked { border-color: var(--accent-line); }
 
 .tab-card-thumb {
   width: 112px; min-width: 112px; aspect-ratio: 16 / 10;
@@ -775,7 +780,7 @@ input::placeholder { color: var(--text-faint); }
 
 .tab-card-body { flex: 1; min-width: 0; }
 .tab-card-title {
-  font-size: var(--text-base); font-weight: 500; color: var(--text-primary);
+  font-size: var(--text-md); font-weight: 500; color: var(--text-primary);
   margin-bottom: 4px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -793,7 +798,7 @@ input::placeholder { color: var(--text-faint); }
 }
 .tab-card-meta > span:not(.tab-card-host) { flex: none; }
 .tab-card-meta-dot { color: var(--text-faint); }
-.tab-card-note { display: inline-flex; color: var(--accent); margin-left: auto; flex: none; }
+.tab-card-note { display: inline-flex; color: var(--accent-text); margin-left: auto; flex: none; }
 .tab-card-followed { color: var(--accent-text); }
 
 .tab-card-actions { display: flex; align-items: center; gap: 2px; flex: none; }
@@ -812,13 +817,13 @@ input::placeholder { color: var(--text-faint); }
   color: var(--text-tertiary); cursor: grab;
 }
 .tab-card-grip:hover { color: var(--text-secondary); background: var(--bg-hover); }
-.tab-card-grip:focus-visible { outline: none; border-color: var(--accent); color: var(--text-primary); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tab-card-grip:focus-visible { outline: none; border-color: var(--accent-line); color: var(--text-primary); box-shadow: 0 0 0 2px var(--accent-line); }
 .tab-card-grip.is-disabled { cursor: default; opacity: 0.4; }
 .tab-card.dragging { opacity: 0.45; }
 .tab-card.dragging .tab-card-grip { cursor: grabbing; }
 /* Insertion indicators while dragging. */
-.tab-card.drop-before { box-shadow: inset 0 2px 0 0 var(--accent); }
-.tab-card.drop-after { box-shadow: inset 0 -2px 0 0 var(--accent); }
+.tab-card.drop-before { box-shadow: inset 0 2px 0 0 var(--accent-line); }
+.tab-card.drop-after { box-shadow: inset 0 -2px 0 0 var(--accent-line); }
 
 /* --- Detail drawer: slides over the list instead of owning a column ---
    Nothing is shown at rest, so the tab list keeps the whole page until you
@@ -838,7 +843,7 @@ input::placeholder { color: var(--text-faint); }
   padding: var(--space-5);
   background: var(--bg-surface);
   border-left: 0.5px solid var(--border-strong);
-  box-shadow: -18px 0 44px rgba(0, 0, 0, 0.5);
+  box-shadow: -18px 0 44px var(--shadow);
   overflow-y: auto;
   animation: drawer-in 0.18s ease;
 }
@@ -869,7 +874,7 @@ input::placeholder { color: var(--text-faint); }
 }
 .drawer-head-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 .drawer-head-sep { width: 0.5px; height: 18px; margin: 0 4px; background: var(--border-strong); }
-.drawer .btn-icon:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.drawer .btn-icon:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-line); }
 .drawer .btn-icon:disabled { opacity: 0.35; cursor: default; }
 .drawer .btn-icon:disabled:hover { background: var(--bg-card); color: var(--text-secondary); }
 
@@ -921,7 +926,7 @@ input::placeholder { color: var(--text-faint); }
 }
 .thumb-letter {
   font-size: var(--text-2xl); font-weight: 600; line-height: 1;
-  color: color-mix(in srgb, var(--group-tint, var(--accent)) 70%, var(--text-primary));
+  color: color-mix(in srgb, var(--group-tint, var(--accent)) 45%, var(--text-primary));
 }
 .tab-card-thumb .thumb-letter { font-size: var(--text-xl); }
 
@@ -938,8 +943,8 @@ input::placeholder { color: var(--text-faint); }
   border-color: var(--text-faint);
   --check-stroke: 2.5px;
 }
-.detail-title-row input[type="checkbox"].check:hover { border-color: var(--accent); }
-.detail-title-row input[type="checkbox"].check:checked { border-color: var(--accent); }
+.detail-title-row input[type="checkbox"].check:hover { border-color: var(--accent-line); }
+.detail-title-row input[type="checkbox"].check:checked { border-color: var(--accent-line); }
 .detail-title {
   flex: 1; min-width: 0; margin: 0;
   font-size: var(--text-lg); font-weight: 500; color: var(--text-primary);
@@ -986,13 +991,13 @@ input::placeholder { color: var(--text-faint); }
   width: 100%; box-sizing: border-box;
   font-family: var(--font-ui); font-size: var(--text-md); line-height: 1.55;
   color: var(--text-primary); background: var(--bg-card);
-  border: 0.5px solid var(--border-strong); border-radius: var(--radius-md);
+  border: 1px solid var(--field-border); border-radius: var(--radius-md);
   padding: 10px 12px; resize: none;
   min-height: 96px;
   overflow: hidden;
 }
-.detail-note:focus { outline: none; border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-soft); }
-.detail-note::placeholder { color: var(--text-faint); }
+.detail-note:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-line); }
+.detail-note::placeholder { color: var(--text-tertiary); }
 
 /* Housekeeping, not content: one quiet line instead of a boxed table. */
 .detail-meta { margin: 0; font-size: var(--text-sm); color: var(--text-tertiary); }
@@ -1036,10 +1041,17 @@ input::placeholder { color: var(--text-faint); }
 /* Progress: one segment per tab, filled in the group's colour (header) or
    the column's (board, via --seg-color). */
 .segs { display: flex; gap: 3px; height: 6px; width: 100%; }
-.seg { flex: 1; border-radius: 1px; background: var(--bg-card); }
-.seg.is-done { background: var(--seg-color, var(--group-tint, var(--text-secondary))); }
-.segs.is-continuous { background: var(--bg-card); border-radius: 1px; overflow: hidden; }
-.seg-fill { display: block; height: 100%; background: var(--seg-color, var(--group-tint, var(--text-secondary))); transition: width 0.25s ease; }
+.seg { flex: 1; border-radius: 1px; background: var(--track); }
+.seg.is-done, .seg-fill {
+  --fill: var(--seg-color, var(--group-tint, var(--text-secondary)));
+  background: var(--fill);
+}
+/* Darken only the filled portion against the pale track. */
+:root[data-theme="light"] :is(.seg.is-done, .seg-fill) {
+  background: color-mix(in srgb, var(--fill) 55%, var(--on-tint));
+}
+.segs.is-continuous { background: var(--track); border-radius: 1px; overflow: hidden; }
+.seg-fill { display: block; height: 100%; transition: width 0.25s ease; }
 .board-panel-dep { flex-wrap: wrap; }
 .board-panel-dep .segs { flex-basis: 100%; height: 4px; }
 
@@ -1080,7 +1092,7 @@ body.is-board .content {
 }
 .board[hidden] { display: none; }
 .board.is-drop-target {
-  outline: 1px dashed var(--accent);
+  outline: 1px dashed var(--accent-line);
   outline-offset: 6px;
   border-radius: var(--radius-lg);
 }
@@ -1105,8 +1117,8 @@ body.is-board .content {
 }
 .board-panel:hover { border-color: var(--border-strong); }
 .board-panel.is-dragging { opacity: 0.45; }
-.board-panel.drop-before { box-shadow: inset 3px 0 0 0 var(--accent); }
-.board-panel.drop-after { box-shadow: inset -3px 0 0 0 var(--accent); }
+.board-panel.drop-before { box-shadow: inset 3px 0 0 0 var(--accent-line); }
+.board-panel.drop-after { box-shadow: inset -3px 0 0 0 var(--accent-line); }
 
 /* Folded: the column keeps its place in the order but stops spending width. */
 .board-panel.is-collapsed { flex: 0 0 38px; width: 38px; height: 100%; position: relative; }
@@ -1126,7 +1138,7 @@ body.is-board .content {
    the two gestures don't look alike mid-drag. */
 .board-panel.is-collapsed.is-tab-target {
   background: var(--accent-soft);
-  border-color: var(--accent);
+  border-color: var(--accent-line);
 }
 .board-panel.is-collapsed .board-panel-head {
   flex-direction: column; height: 100%; padding: 9px 0;
@@ -1153,7 +1165,7 @@ body.is-board .content {
   border-bottom: 0.5px solid var(--border);
   background: var(--bg-base);
 }
-.board-panel-dep .dep-tiles { font-size: var(--text-lg); }
+.board-panel-dep .dep-clock { font-size: var(--text-lg); }
 .board-panel-dep .dep-flap { font-size: var(--text-sm); }
 .board-panel-fold { color: var(--text-tertiary); }
 .board-panel-chevron { transition: transform 0.15s ease; }
@@ -1203,7 +1215,7 @@ body.is-board .content {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .board-row:hover .board-row-title { color: var(--text-primary); }
-.board-row.done .board-row-title { text-decoration: line-through; opacity: 0.5; }
+.board-row.done .board-row-title { text-decoration: line-through; color: var(--text-tertiary); }
 .board-row input[type="checkbox"].check { width: 15px; height: 15px; }
 /* Done tabs fold into a block at the foot of a column, and the block exists
    only when there is something finished to put in it. */
@@ -1217,7 +1229,7 @@ body.is-board .content {
   color: var(--text-tertiary);
 }
 .board-done-head:hover { background: var(--bg-card); color: var(--text-secondary); }
-.board-done-head:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
+.board-done-head:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-line); }
 .board-done-label { flex: 1; }
 .board-done-count { flex: none; font-size: var(--text-xs); text-transform: none; }
 .board-done-chevron { flex: none; transition: transform 0.15s ease; }
@@ -1239,8 +1251,8 @@ body.is-board .content {
 .board.is-rows-minimal .board-panel-body { gap: 0; }
 
 .board-row.is-dragging { opacity: 0.4; }
-.board-row.drop-before { box-shadow: inset 0 2px 0 0 var(--accent); }
-.board-row.drop-after { box-shadow: inset 0 -2px 0 0 var(--accent); }
+.board-row.drop-before { box-shadow: inset 0 2px 0 0 var(--accent-line); }
+.board-row.drop-after { box-shadow: inset 0 -2px 0 0 var(--accent-line); }
 
 /* The grip holds its space rather than appearing on hover: a row that grew a
    button under the cursor would shove its own title sideways as you read it. */
@@ -1253,7 +1265,7 @@ body.is-board .content {
 }
 .board-row:hover .board-row-grip { opacity: 1; }
 .board-row-grip:focus-visible {
-  opacity: 1; outline: none; box-shadow: 0 0 0 2px var(--accent-soft);
+  opacity: 1; outline: none; box-shadow: 0 0 0 2px var(--accent-line);
 }
 .board-row-grip:active { cursor: grabbing; }
 
@@ -1268,7 +1280,7 @@ body.is-board .content {
   background: var(--bg-surface);
   border: 0.5px solid var(--border-strong);
   border-radius: var(--radius-md);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 14px 36px var(--shadow);
 }
 .board-peek[hidden] { display: none; }
 .board-peek-head {
@@ -1308,13 +1320,13 @@ body.is-board .content {
   background: var(--bg-surface);
   border: 0.5px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 24px 64px var(--shadow);
   overflow: hidden;
 }
 .palette-input-row {
   display: flex; align-items: center; gap: var(--space-3);
   padding: var(--space-4); flex: none;
-  border-bottom: 0.5px solid var(--border);
+  border-bottom: 1px solid var(--field-border);
   color: var(--text-tertiary);
 }
 .palette-input-row input {
@@ -1343,7 +1355,7 @@ body.is-board .content {
   font-family: var(--font-ui);
 }
 .palette-item:hover { background: var(--bg-card); }
-.palette-item.is-cursor { background: var(--accent-soft); }
+.palette-item.is-cursor { background: var(--accent-soft); outline: 2px solid var(--text-primary); outline-offset: -2px; }
 .palette-dot { width: 9px; height: 9px; border-radius: 3px; flex: none; }
 .palette-fav { width: 16px; height: 16px; flex: none; border-radius: 3px; object-fit: contain; }
 .palette-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
@@ -1387,7 +1399,7 @@ body.is-board .content {
   background: var(--bg-surface);
   border: 0.5px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 24px 64px var(--shadow);
   overflow: hidden;
 }
 .addlinks-head {
@@ -1407,9 +1419,9 @@ body.is-board .content {
   flex: 1; min-width: 0;
   padding: 8px 10px; font-size: var(--text-sm);
   background: var(--bg-card); color: var(--text-primary);
-  border: 0.5px solid var(--border-strong); border-radius: var(--radius-md);
+  border: 1px solid var(--field-border); border-radius: var(--radius-md);
 }
-.addlinks-paste input:focus { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.addlinks-paste input:focus { outline: none; box-shadow: 0 0 0 2px var(--accent-line); }
 .addlinks-paste input.is-invalid { border-color: var(--danger); }
 .addlinks-paste .btn-primary { flex: none; padding: 8px 12px; font-size: var(--text-sm); }
 
@@ -1432,7 +1444,8 @@ body.is-board .content {
   padding: 7px 8px; border-radius: var(--radius-sm); cursor: pointer;
 }
 .addlinks-row:hover { background: var(--bg-card); }
-.addlinks-row.is-saved { opacity: 0.5; cursor: default; }
+.addlinks-row.is-saved { cursor: default; }
+.addlinks-row.is-saved * { color: var(--text-tertiary); }
 .addlinks-row.is-saved:hover { background: transparent; }
 .addlinks-row input[type="checkbox"].check { flex: none; width: 16px; height: 16px; }
 .addlinks-row .tab-card-fav { width: 16px; height: 16px; flex: none; border-radius: 3px; }
@@ -1463,12 +1476,12 @@ body.is-board .content {
   min-width: 240px; justify-content: center;
   background: var(--bg-hover); border: 1px dashed var(--danger);
   border-radius: var(--radius-md); padding: 14px 18px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px var(--shadow);
   font-size: var(--text-sm); color: var(--text-secondary); z-index: 61;
 }
 .trash-zone[hidden] { display: none; }
 .trash-zone.is-drop-target {
-  background: var(--danger); border-style: solid; color: var(--on-accent);
+  background: var(--danger); border-style: solid; color: var(--on-status);
 }
 
 /* Toast: transient confirmation with an optional Undo. */
@@ -1481,7 +1494,7 @@ body.is-board .content {
   animation: toast-in 0.16s ease-out;
   background: var(--bg-hover); border: 0.5px solid var(--border-strong);
   border-radius: var(--radius-md); padding: 10px 12px 10px 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px var(--shadow);
   font-size: var(--text-sm); color: var(--text-primary); z-index: 60;
 }
 .toast[hidden] { display: none; }
@@ -1490,7 +1503,7 @@ body.is-board .content {
   color: var(--accent-text); background: transparent; border: none;
   padding: 2px 4px; cursor: pointer;
 }
-.toast-action:hover { color: var(--accent); text-decoration: underline; }
+.toast-action:hover { color: var(--accent-text); text-decoration: underline; }
 .toast-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .toast-close {
   display: flex; align-items: center; justify-content: center; flex: none;
@@ -1522,10 +1535,21 @@ body.is-board .content {
   .drawer { width: 100%; max-width: 100%; }
 }
 
+@media (max-width: 480px) {
+  .head-status {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "summary" "dep" "progress";
+  }
+  .dep-block { flex-flow: row wrap; align-items: center; justify-content: space-between; }
+  .dep-block .bar-head { flex-wrap: wrap; }
+  .mid-controls { max-width: 100%; }
+  .mid-controls .select { min-width: 0; }
+}
+
 /* --- Timetable density: No. | ✓ | icon | tab | saved | status | actions ---
    Same card, same behaviour (select, drag, reorder); laid out as a row of a
-   departures timetable. */
-.tabs-stack.is-timetable .tab-section-body { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+   table. */
+.tabs-stack.is-timetable .tab-section:not(.is-collapsed) .tab-section-body { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
 .tt-head,
 .tabs-stack.is-timetable .tab-card {
   display: grid;
@@ -1541,10 +1565,12 @@ body.is-board .content {
 /* No. and Tab head the first four columns between them. */
 .tt-head span:nth-child(2) { grid-column: 2 / 5; }
 .tabs-stack.is-timetable .tab-card {
-  min-height: 50px; padding: 0 var(--space-3);
+  min-height: 56px; padding: 0 var(--space-3);
   border: 0; border-bottom: 0.5px solid var(--border); border-radius: 0;
   background: transparent;
 }
+.tabs-stack.is-timetable .tab-card-title { margin-bottom: 0; }
+.tabs-stack.is-timetable .tab-card-meta { margin-top: 3px; align-items: baseline; }
 .tabs-stack.is-timetable .tab-card:hover { background: var(--bg-surface); }
 .tabs-stack.is-timetable .tab-card.is-selected { background: var(--bg-hover); }
 .tab-no { font-size: var(--text-sm); color: var(--text-tertiary); }
@@ -1581,7 +1607,7 @@ body.is-board .content {
   border: 0.5px solid var(--border); border-radius: var(--radius-md);
 }
 .rd-card:hover { border-color: var(--border-strong); background: var(--bg-hover); }
-.rd-card:focus-visible { outline: none; border-color: var(--accent); }
+.rd-card:focus-visible { outline: none; border-color: var(--accent-line); }
 .rd-top { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .rd-host { font-size: var(--text-2xs); color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rd-title {

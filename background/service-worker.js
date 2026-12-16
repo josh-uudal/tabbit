@@ -8,7 +8,7 @@
 
 import { STORAGE_KEYS, DEFAULT_SETTINGS } from "../config/constants.js";
 import {
-  getGroup, getGroups, upsertGroup, updateGroup, getSettings,
+  getGroup, getGroups, updateGroup, getSettings,
   isAutoArchivable, isDueForReset, applyRecurringReset,
 } from "../lib/storage.js";
 import { scheduleReminders, clearReminders, parseAlarmName } from "../lib/reminders.js";
@@ -29,23 +29,26 @@ const MAINTENANCE_PERIOD_MIN = 60;
  * @returns {Promise<void>}
  */
 async function runMaintenance() {
-  const groups = await getGroups();
-  for (const g of groups) {
-    // Recurring first: a group whose cycle just rolled over is no longer
-    // "overdue and all done", so it must not be archived on the same sweep.
-    if (isDueForReset(g)) {
-      applyRecurringReset(g);
-      await upsertGroup(g);
-      await clearReminders(g.id);
-      if (g.deadline && g.reminderCount > 0) await scheduleReminders(g);
-      console.log(`[Tabbit] reset recurring group "${g.name}"`);
-      continue;
-    }
-    if (isAutoArchivable(g)) {
+  for (const { id } of (await getGroups()).filter((g) => isDueForReset(g) || isAutoArchivable(g))) {
+    let reset = false;
+    // Judged again on the stored group: it may have been edited since the
+    // sweep began, and writing back the older copy would undo that edit.
+    const g = await updateGroup(id, (g) => {
+      // Recurring first: a group whose cycle just rolled over is no longer
+      // "overdue and all done", so it must not be archived on the same sweep.
+      reset = isDueForReset(g);
+      if (reset) { applyRecurringReset(g); return; }
+      if (!isAutoArchivable(g)) return false;
       g.archived = true;
       g.archivedAt = Date.now();
-      await upsertGroup(g);
-      await clearReminders(g.id);
+      g.archiveUnseen = true; // the next surface to open says so
+    });
+    if (!g) continue;
+    await clearReminders(g.id);
+    if (reset) {
+      if (g.deadline && g.reminderCount > 0) await scheduleReminders(g);
+      console.log(`[Tabbit] reset recurring group "${g.name}"`);
+    } else {
       console.log(`[Tabbit] auto-archived "${g.name}"`);
     }
   }

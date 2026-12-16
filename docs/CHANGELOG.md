@@ -7,6 +7,21 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Side panel group order.** Choose Manual to drag groups by their handles
+  or focus a handle and use the arrow keys. Automatic sorting stays available
+  and remembers your manual order for the next time you switch back.
+- **Completed tabs in the side panel.** Both layouts start with each group's
+  Done section collapsed. Search still finds completed tabs.
+- **Light theme.** Settings has a new *Theme* choice: dark (the default) or
+  light. Every open Tabbit page changes at once.
+- **Tabbit says when it archives a group for you.** A group that is past its
+  deadline with every tab done is still archived by itself, but the next time
+  you open Tabbit a message names it, with a *Restore* button.
+- **A calendar that matches Tabbit.** The button in a deadline field opens a
+  themed calendar with one-click times. Picking a day sets the deadline to the
+  end of that day until you choose a time. You can still type the date.
+- **Tree lines in the side panel.** In the tree layout, a line joins each tab
+  to its group.
 - **See when your reminders will come.** A line from now to the deadline shows
   a dot for each reminder. In the new group form the dots move as you change
   the deadline, the number of reminders or the mode, so you can see the
@@ -86,9 +101,11 @@ uses [Semantic Versioning](https://semver.org/).
   A, O) still work; the line spelling them out is gone.
 
 ### Changed
-- **New typeface.** Tabbit now uses IBM Plex Sans for text and IBM Plex Mono
-  for dates, links and counts. It's still bundled with the extension, so
-  nothing is fetched from the web.
+- **Easier to read.** One typeface everywhere, Atkinson Hyperlegible Next,
+  which is designed for legibility. Text is larger and brighter, finished and
+  archived items are no longer faded until you can't read them, and keyboard
+  focus rings are easy to see. The font is bundled, so nothing is fetched from
+  the web.
 - **Archive, delete and mark done can be undone.** Each shows a toast with
   *Undo* for six seconds. Deleting a group is now one click on the group page
   (no more *Confirm delete*); *Undo* brings it back where it was, its place on
@@ -111,20 +128,14 @@ uses [Semantic Versioning](https://semver.org/).
   *Save changes* no longer touches following — so saving other fields can't
   quietly undo a toggle. The summary line drops "Follows navigation"; the chip
   says it.
-- **Departures: a new look built around deadlines.** Warm black surfaces, an
-  amber accent, and dot-matrix countdowns (Doto, self-hosted). Every group now
-  has a departure status — *Delayed*, *Boarding* (under a day left), *On
-  time*, *Departed* (every tab done) or *No deadline* — shown as a flap and
-  countdown in the group header, on each board column, and on each popup
-  card. Countdowns on the detail page tick live, so a deadline passing while
-  you watch flips to Delayed without a reload.
-- **Countdowns flip into place when a page opens.** On first load the
-  group header, board columns, rail and popup countdowns spin through their
-  digits and land left to right, like a departure board settling. Only the
-  first load does this — later repaints swap quietly — and it is skipped
-  entirely when the system asks for reduced motion.
-- **The popup is a departures board.** The list layout now shows one row per
-  group: *Departures* (soonest first, finished ones last) with a dot-matrix
+- **A new look built around deadlines.** Warm black surfaces and an amber
+  accent. Every group now has a status: *Overdue*, *Due soon* (under a day
+  left), *On track* or *Done* (every tab done), shown with a countdown in
+  plain words ("19h 17m", "2h late") in the group header, on each board column
+  and on each popup row. Countdowns tick live, so a deadline passing while you
+  watch changes to Overdue without a reload.
+- **The popup lists groups by deadline.** The list layout now shows one row per
+  group: *Deadlines* (soonest first, finished ones last) with a
   countdown and status, then *Collections* with how long since you last
   visited (*Idle* after 30 days). Each row says what is next and unfolds in
   place to its tabs plus *Open all* and *+ This tab*. Folded,
@@ -132,30 +143,38 @@ uses [Semantic Versioning](https://semver.org/).
   float in on hover or focus; unfolded, pin, archive and expand view sit at
   the end of its button bar instead, so no action is offered twice. Pick **comfortable** or **compact** rows from the view menu, and
   drive it from the keyboard: ↑↓ or j/k to move, → / ← to unfold and fold,
-  A to add the current tab, O to open everything. The header gets an amber
-  dot-matrix mark, a live clock, and *New group* as the primary button;
+  A to add the current tab, O to open everything. *New group* is now the
+  header's primary button;
   countdowns keep ticking while the popup is open. New toolbar icons to match.
-- **The group page reads like a departure board.** The header puts a
-  board-size countdown and status on the right, with the exact departure
-  ("Departs Sat 3 Oct, 08:00") above it. Progress — in the header and on each
+- **The group page puts the deadline first.** The header puts a
+  large countdown and status on the right, with the exact time
+  ("Due Sat 3 Oct, 08:00") above it. Progress — in the header and on each
   board column — is one segment per tab in the group's colour. The tab list
-  gains a *timetable* density, now the default: numbered rows with when each
+  gains a *table* density, now the default: numbered rows with when each
   tab was saved and whether it is *Next*, *Queued* or *Done*. Thumbnails,
   compact and minimal are still one click round the density toggle.
-- **The rail splits Departures from Collections.** Groups with a deadline are
+- **The sidebar splits Deadlines from Collections.** Groups with a deadline are
   listed soonest first with a compact countdown; groups without one follow
   under *Collections*.
 - **One type scale.** Every font size comes from eight tokens instead of
   twelve ad-hoc sizes.
 - The `yellow` group colour now renders cyan, so it can't be mistaken for the
-  amber "boarding" status.
+  amber "due soon" status.
 
 ### Fixed
+- **Restored groups stay restored.** Bringing back a group that was past its
+  deadline and all done no longer sees it archived again within the hour.
+- A change you make while Tabbit is archiving or resetting groups in the
+  background is no longer lost.
+- The group page's table hides finished tabs while *Done* is folded, and an
+  empty filter no longer shows a clear button.
 - The two cards on the settings page no longer sit edge to edge.
+- The group page and settings fit narrow windows, and the new group form keeps
+  its Save button in view.
 
 ### Added
 - **Collections: groups without a deadline get their own clock.** Instead of
-  a countdown, the header counts since your last visit (*Standby*, or *Idle*
+  a countdown, the header counts since your last visit (marked *Idle*
   after 30 days). Each tab says where you left off — the chapter or episode
   from the page a followed tab moved on to, how far down the page you
   scrolled, or the first line of your note — and when you last went. *Resume*

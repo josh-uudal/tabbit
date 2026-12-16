@@ -26,18 +26,16 @@ export async function run(chrome) {
   };
 
   // --- boot ------------------------------------------------------------------
-  for (let i = 0; i < 80 && document.querySelector("[data-flipping]"); i++) await wait(50);
-  T("countdowns flip in when the popup opens",
-    document.querySelector("#groups .dep-row .dep-short")?.dataset.flipped, "1");
   T("the popup is still the popup", document.body.dataset.surface, "popup");
   // --- header ------------------------------------------------------------------------
-  T("the brand mark is set in the display face",
-    getComputedStyle(document.querySelector(".brand-mark")).fontFamily.startsWith("Doto"), true);
-  T("the clock reads the time", /^\d\d:\d\d$/.test($("clock").textContent), true);
+  T("one typeface everywhere", getComputedStyle(document.body).fontFamily.startsWith('"Atkinson Hyperlegible Next"'), true);
+  const light = chrome._local.settings.theme === "light";
+  T("the popup uses the saved theme", [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor],
+    light ? ["light", "rgb(250, 247, 240)"] : ["dark", "rgb(11, 10, 8)"]);
   T("new group is the primary action", getComputedStyle($("new-group-btn")).backgroundColor, "rgb(255, 176, 0)");
   T("there is no save-window button any more", $("save-window-btn"), null);
-  T("the active tag filter is not amber — amber means act or boarding",
-    getComputedStyle(document.querySelector(".filter-chip.is-active")).backgroundColor, "rgb(38, 34, 28)");
+  T("the active tag filter is not amber — amber means act or due soon",
+    getComputedStyle(document.querySelector(".filter-chip.is-active")).backgroundColor, light ? "rgb(230, 223, 207)" : "rgb(38, 34, 28)");
 
   // --- the board ---------------------------------------------------------------
   const rows = () => [...document.querySelectorAll("#groups .dep-row")];
@@ -51,11 +49,11 @@ export async function run(chrome) {
   T("seeded groups render as board rows", rows().length, 2);
   T("the board splits departures from collections",
     [...document.querySelectorAll("#groups .board-head-title")].map((h) => h.textContent),
-    ["Departures", "Collections"]);
+    ["Deadlines", "Collections"]);
   T("a departure counts down", rowOf("g-alpha").querySelector(".dep-row-clock").textContent, "3d");
-  T("with its status under the clock", rowOf("g-alpha").querySelector(".dep-row-status").textContent, "On time");
+  T("with its status under the clock", rowOf("g-alpha").querySelector(".dep-row-status").textContent, "On track");
   T("and says what is next", rowOf("g-alpha").querySelector(".row-next").textContent, "Next: Chapter one");
-  T("a collection shows its last visit instead", rowOf("g-beta").querySelector(".dep-row-clock").textContent, "new");
+  T("a collection shows its last visit instead", rowOf("g-beta").querySelector(".dep-row-clock").textContent, "New");
   T("and carries no departure status", rowOf("g-beta").querySelector(".dep-flap"), null);
   T("an empty group says so", rowOf("g-beta").querySelector(".row-next").textContent, "No tabs yet");
   T("rows start folded", rowOf("g-alpha").querySelector(".row-toggle").getAttribute("aria-expanded"), "false");
@@ -204,7 +202,7 @@ export async function run(chrome) {
   idleProbe.className = "dep-row-clock dep-visit";
   idleProbe.dataset.kind = "idle";
   rowOf("g-beta").querySelector(".dep-row-time").appendChild(idleProbe);
-  T("idle is the same colour as on the group page", getComputedStyle(idleProbe).color, "rgb(201, 164, 92)");
+  T("idle is the same colour as on the group page", getComputedStyle(idleProbe).color, light ? "rgb(107, 80, 16)" : "rgb(201, 164, 92)");
   idleProbe.remove();
   chrome._log.length = 0;
   rowOf("g-beta").querySelector(".row-random").click();
@@ -255,6 +253,10 @@ export async function run(chrome) {
   $("new-group-btn").click();
   await wait(200);
   T("create view opens", $("view-create").hidden, false);
+  const saveRect = $("create-btn").getBoundingClientRect();
+  T("save is visible before scrolling the form",
+    saveRect.top >= document.querySelector(".header").getBoundingClientRect().bottom &&
+    saveRect.bottom <= document.querySelector(".app").getBoundingClientRect().bottom, true);
   T("it opens with nothing ticked — you pick the tabs", document.querySelectorAll("#f-tabs input:checked").length, 0);
   T("and no name filled in", $("f-name").value, "");
   T("stepper is mounted", !!$("f-count-stepper"), true);
@@ -346,6 +348,17 @@ export async function run(chrome) {
   document.querySelector(".view-opt[data-layout='switcher']").click();
   await wait(300);
   const swActions = labels(document.querySelector(".sw-head-actions"));
+  const swHead = document.querySelector(".sw-head");
+  const boxes = [".sw-head-title", ".sw-head-meta", ".sw-head-actions"].map((c) => swHead.querySelector(c).getBoundingClientRect());
+  const overlap = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  T("the switcher's stats don't run into its buttons", [overlap(boxes[0], boxes[2]), overlap(boxes[1], boxes[2]),
+    swHead.querySelector(".sw-head-meta").scrollWidth > swHead.querySelector(".sw-head-meta").clientWidth], [false, false, false]);
+  const swMeta = swHead.querySelector(".sw-head-meta");
+  const swFlap = swMeta.querySelector(".dep-flap");
+  const swKind = swFlap.dataset.kind;
+  swFlap.dataset.kind = "departed";
+  T("a finished group says Done once in the switcher", getComputedStyle(swFlap).display, "none");
+  swFlap.dataset.kind = swKind;
   T("the switcher's chip row holds only groups — New group lives in the header",
     document.querySelectorAll("#sw-chips .sw-chip-add").length, 0);
 
@@ -441,6 +454,45 @@ export async function run(chrome) {
   document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   T("a press elsewhere closes it", menuEl(), null);
   bottomAnchor.remove();
+
+  // --- the themed date picker ---------------------------------------------------
+  $("new-group-btn").click(); await wait(300);
+  const field = $("f-deadline");
+  const calBtn = field.parentElement.querySelector(".dp-btn");
+  const pop = calBtn.popoverTargetElement;
+  const isOpen = () => pop.matches(":popover-open");
+  const pressed = (key, el = document.activeElement) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  const dayLabel = () => document.activeElement.getAttribute("aria-label");
+  calBtn.click(); await wait(100);
+  T("the calendar opens on today, with focus there", [isOpen(), document.activeElement.getAttribute("aria-current")], [true, "date"]);
+  const box = pop.getBoundingClientRect();
+  T("inside the window", box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth, true);
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+  pressed("ArrowRight");
+  T("the right arrow moves a day", dayLabel(), tomorrow.toLocaleDateString(undefined, { dateStyle: "full" }));
+  document.activeElement.click();
+  const pad = (n) => String(n).padStart(2, "0");
+  const tomorrowYmd = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
+  T("picking a day makes it due at its end", field.value, `${tomorrowYmd}T23:59`);
+  T("and the reminder line follows", $("f-rline").querySelector(".rline-to").textContent.startsWith("Due "), true);
+  T("the day reads as selected", [document.activeElement.getAttribute("aria-selected"), isOpen()], ["true", true]);
+  pop.querySelector('.dp-quick[data-time="17:00"]').click();
+  T("a time button changes only the time", field.value, `${tomorrowYmd}T17:00`);
+  const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  pop.querySelector(".dp-done").dispatchEvent(escape);
+  T("Escape closes the calendar, not the popup", [isOpen(), escape.defaultPrevented, field.value], [false, true, `${tomorrowYmd}T17:00`]);
+  pressed("F4", field); await wait(100);
+  T("the browser's own calendar key opens this one", isOpen(), true);
+  const timeInput = pop.querySelector(".dp-time-input");
+  timeInput.focus();
+  timeInput.value = "";
+  timeInput.dispatchEvent(new Event("input", { bubbles: true }));
+  pop.querySelector(".dp-done").click();
+  T("clearing only the time restores end of day", field.value, `${tomorrowYmd}T23:59`);
+  calBtn.click(); await wait(100);
+  pop.querySelector(".dp-clear").click();
+  T("Clear empties the field and closes", [field.value, isOpen()], ["", false]);
+  $("cancel-btn").click();
 
   return { pass, fail, lines };
 }

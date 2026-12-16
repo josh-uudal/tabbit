@@ -18,9 +18,9 @@ globalThis.chrome = {
 
 const {
   groupMenuItems, tabMenuItems, setGroupArchived, revertArchive,
-  deleteGroupWithSnapshot, restoreDeletedGroup,
+  deleteGroupWithSnapshot, restoreDeletedGroup, autoArchiveNotice,
 } = await import("../lib/group-actions.js");
-const { insertGroupAt, getGroups, getSettings, updateSettings } = await import("../lib/storage.js");
+const { insertGroupAt, isAutoArchivable, getGroups, getSettings, updateSettings } = await import("../lib/storage.js");
 
 let pass = 0, fail = 0;
 const check = (name, got, want) => {
@@ -123,6 +123,32 @@ await insertGroupAt(group("g9", { name: "again" }), 0);
 check("insertGroupAt never duplicates", (await getGroups()).map((g) => `${g.id}:${g.name}`), ["g9:again", "g1:Group g1"]);
 await insertGroupAt(group("g8"), 99);
 check("an index past the end appends", (await getGroups()).map((g) => g.id), ["g9", "g1", "g8"]);
+
+// --- groups the background sweep archived -------------------------------------
+const finished = (id, extra = {}) => group(id, {
+  deadline: Date.now() - 1000, reminderCount: 0,
+  tabs: [{ id: "t1", url: "https://a.example/", title: "A", previewKey: null, done: true }], ...extra,
+});
+store.groups = [group("a", { archived: true })];
+check("a group you archived yourself is no news", await autoArchiveNotice(), null);
+store.groups = [finished("a", { archived: true, archiveUnseen: true })];
+check("one is named", (await autoArchiveNotice()).message, 'Finished, so archived: "Group a"');
+store.groups.push(finished("b", { archived: true, archiveUnseen: true }));
+let notice = await autoArchiveNotice();
+check("several are counted", notice.message, "Finished, so archived: 2 groups");
+await notice.seen();
+check("once seen, it stays quiet", [await autoArchiveNotice(), (await getGroups()).map((g) => g.archived)], [null, [true, true]]);
+store.groups = [finished("a", { archived: true, archiveUnseen: true })];
+await (await autoArchiveNotice()).restore();
+let [back] = await getGroups();
+check("Restore brings it back and ends the news", [back.archived, await autoArchiveNotice()], [false, null]);
+check("and the next sweep leaves it alone", isAutoArchivable(back), false);
+back.deadline = Date.now() + 1000;
+check("until a later deadline passes too", isAutoArchivable(back, Date.now() + 2000), true);
+store.groups = [finished("a")];
+check("an overdue, finished group is swept", isAutoArchivable((await getGroups())[0]), true);
+await revertArchive(await setGroupArchived("a", true));
+check("undoing your own archive isn't undone by the sweep", isAutoArchivable((await getGroups())[0]), false);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

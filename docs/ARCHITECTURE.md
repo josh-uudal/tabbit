@@ -1,7 +1,7 @@
 # Architecture
 
 How the extension is put together and how data moves through it. For *what*
-we're building and *why*, see [`PLAN.md`](./PLAN.md).
+Tabbit does, see the [`README`](../README.md).
 
 ---
 
@@ -34,7 +34,7 @@ tabbit/
 │   ├── previews.js            IndexedDB cache + WebP compression + LRU eviction
 │   ├── tracking.js           Follow-navigation link map (chrome.storage.session)
 │   ├── collections.js         No-deadline groups: left off at, status, resume, random, Rediscover
-│   ├── departures.js          Departure status + countdown strings; paints and re-ticks them
+│   ├── departures.js          Deadline status + countdown strings; paints and re-ticks them
 │   └── format.js              Shared display helpers (dates, host, escaping)
 ├── background/
 │   └── service-worker.js      Coordinator: capture, alarms, auto-archive, messages
@@ -45,7 +45,6 @@ tabbit/
 ├── options/
 │   ├── options.html · options.css · options.js   Settings + backup
 ├── docs/
-│   ├── PLAN.md                Spec & decisions (read this first)
 │   ├── ARCHITECTURE.md        Module responsibilities & data flow (this file)
 │   ├── CONVENTIONS.md         Coding & documentation conventions
 │   └── CHANGELOG.md           Version history
@@ -91,10 +90,10 @@ UI communicate by **message passing** (`chrome.runtime.sendMessage`).
 | `lib/previews.js` | IndexedDB screenshot cache: URL keys, pinning, size cap, `compressPreview` | UI, worker |
 | `lib/tracking.js` | The browser-tab → saved-tab map behind follow-navigation | worker |
 | `lib/collections.js` | Groups with no deadline: where each tab left off (title / scroll / note), its status, which tab to resume, random and Rediscover picks | UI |
-| `lib/departures.js` | A group's departure status (delayed / boarding / on time / departed / none) and its strings; `paintDeparture` / `refreshDepartures` put them on elements and re-tick them | UI |
+| `lib/departures.js` | A group's deadline status (in code: delayed / boarding / ontime / departed / none; on screen: Overdue / Due soon / On track / Done) and its strings; `paintDeparture` / `refreshDepartures` put them on elements and re-tick them | UI |
 | `lib/format.js` | Shared display helpers (`formatDate`, `relativeTime`, `hostOf`, `escapeHtml`, `safeHref`) | UI |
 | `background/service-worker.js` | Event wiring; browse-time capture + compression (skipped when `capturePreviews` is off); hourly auto-archive sweep; `OPEN_GROUP_MODAL` | — (entry point) |
-| `popup/popup.js` | Two layouts at one width — **board** (Departures then Collections, one row per group, unfolding in place to its tabs; comfortable or compact rows; keyboard control) and **switcher** (one group with previews) — plus the create form, tag filter, and archive section; opening a group sends `OPEN_GROUP_MODAL` | — (entry point) |
+| `popup/popup.js` | Two layouts at one width — **board** (Deadlines then Collections, one row per group, unfolding in place to its tabs; comfortable or compact rows; keyboard control) and **switcher** (one group with previews) — plus the create form, tag filter, and archive section; opening a group sends `OPEN_GROUP_MODAL` | — (entry point) |
 | `popup/panel.js` | The side panel's group list. The side panel loads `popup/panel.html`, a copy of `popup.html` whose `<body data-surface="panel">` marks it (Brave doesn't reliably load a `default_path` with a query string). Edit `popup.html` only, then run `node scripts/sync-panel-html.mjs`; `test/panel-html.test.mjs` fails if they drift. The harness still uses `?surface=panel`. popup.js reads either once (`SURFACE`) and, in panel mode, hands the main list to `renderPanel` — **icons** (two lines per group, icon rows capped at two with a `+N` dropdown) or **tree** — redraws on `chrome.storage.onChanged`, never calls `window.close()`, and adds the current tab from its own window. Actions go through the stored group, never a search-filtered copy | `lib/sidepanel.js`, `lib/departures.js` |
 | `lib/sidepanel.js` | Pure side panel helpers: icons per row, overflow split, search filter, `hasSidePanel`, `applyToolbarAction` (popup vs side panel on the toolbar button), the right-click menu item, `openFromShortcut` (side panel, or the popup where there is none) | — |
 | `modal/modal.js` | The group-detail page (3-column + sticky dock). Reads `?groupId=…` and persists every change through `lib/`. | — (entry point) |
@@ -249,7 +248,10 @@ chrome.alarms.onAlarm → parseAlarmName → getGroup → notifications.create
 onInstalled / onStartup → ensureMaintenance()
   ├─ chrome.alarms.create("tabbit-maintenance", { periodInMinutes: 60 })
   └─ runMaintenance(): for each group where isAutoArchivable (overdue + all done)
-       → archived = true, archivedAt = now → upsertGroup → clearReminders
+       → archived = true, archivedAt = now, archiveUnseen = true → upsertGroup → clearReminders
+
+popup / side panel / group page open → autoArchiveNotice() → toast with Restore
+  └─ read or dismissed → archiveUnseen = false (closing early keeps it for next time)
 ```
 
 The "tabbit-maintenance" alarm is distinguished from reminder alarms in
@@ -346,14 +348,14 @@ The look is defined once in `config/tokens.css` (CSS variables) and mirrored in
 `config/constants.js` where JS needs the same values (e.g. group colors). See
 [`CONVENTIONS.md`](./CONVENTIONS.md#ui) for the UI rules that go with it.
 
-The current direction is **Departures** — see
-[the spec](./superpowers/specs/2026-10-02-departures-design.md).
+Dark by default, light as a setting. `lib/theme.js` runs in each page's head,
+puts `data-theme` on `<html>` and follows the setting; `tokens.css` holds both
+palettes, so no surface needs theme rules of its own.
 
-- **Accent:** amber `#FFB000`, dark text on it. Actions and the "boarding"
+- **Accent:** amber `#FFB000`, dark text on it. Actions and the "due soon"
   status only, so it isn't a group color.
 - **Surfaces:** warm black, layered — `#0B0A08` → `#15130F` → `#1C1915`.
-- **Type:** IBM Plex Sans for the UI, IBM Plex Mono for numbers, dates, URLs, cache
-  sizes, Doto (dot matrix) for countdown tiles and status flaps. Sizes come
-  from the `--text-*` scale.
-- **Status:** every group's departure status comes from `lib/departures.js`.
+- **Type:** Atkinson Hyperlegible Next for everything; `.mono` only evens out
+  digit widths. Sizes come from the `--text-*` scale.
+- **Status:** every group's deadline status comes from `lib/departures.js`.
 - **Feel:** tight corners, hairline borders, roomy spacing, thin icons.

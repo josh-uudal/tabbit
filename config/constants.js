@@ -80,7 +80,7 @@ export const GROUP_COLORS = [
   { key: "blue",   label: "Blue",   hex: "#5B9BFF" },
   { key: "red",    label: "Red",    hex: "#E5484D" },
   // "yellow" renders cyan: amber is the accent now, and a yellow label beside
-  // an amber "boarding" flap reads as the same thing. The key stays, so saved
+  // an amber "due soon" label reads as the same thing. The key stays, so saved
   // groups keep their colour without a migration.
   { key: "yellow", label: "Cyan",   hex: "#2FC1D3" },
   { key: "green",  label: "Green",  hex: "#59C96B" },
@@ -98,7 +98,7 @@ export const GROUP_COLOR_HEX = Object.fromEntries(
 );
 
 /**
- * The UI accent (amber). Reserved for actions and the "boarding" status, so it
+ * The UI accent (amber). Reserved for actions and the "due soon" status, so it
  * is deliberately not offered as a group color.
  * @readonly
  * @type {string}
@@ -113,6 +113,8 @@ export const ACCENT = "#FFB000";
 export const DEFAULT_SETTINGS = {
   defaultMode: MODES.consistency.key,
   defaultReminderCount: 3,
+  // "dark" or "light"; put on every page by lib/theme.js.
+  theme: "dark",
   // Popup layout: "list" (every group, all tabs) or "switcher" (one group).
   popupLayout: "list",
   // Board row density in the popup's list layout: "comfortable" (countdown
@@ -150,6 +152,8 @@ export const DEFAULT_SETTINGS = {
   // Side panel layout: "icons" (two lines per group: name, then a row of tab
   // icons) or "tree" (one line per group, tabs listed under the open ones).
   panelLayout: "icons",
+  panelSort: "automatic",
+  panelOrder: [],
   // Groups left open in the side panel's tree layout.
   panelOpenIds: [],
 };
@@ -164,7 +168,7 @@ export const PREVIEW_STYLES = ["thumb", "compact", "minimal"];
 /**
  * Group-page tab densities in cycle order. The popup keeps PREVIEW_STYLES;
  * the detail page adds the timetable — No. / tab / saved / status — first,
- * because it is the default and the board it belongs to.
+ * because it is the default and shows the most.
  * @readonly
  * @type {string[]}
  */

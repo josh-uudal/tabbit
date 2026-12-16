@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <script src="../lib/theme.js"></script>
   <link rel="stylesheet" href="modal.css" />
 </head>
 <body>
@@ -48,21 +49,23 @@
     <!-- ================= HEADER: identity, status, actions ================= -->
     <header class="head">
       <div class="head-row">
-        <button type="button" id="m-side-toggle" class="btn-icon" title="Show or hide the group list" aria-label="Toggle group list" aria-expanded="true">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
-        </button>
-        <!-- Narrow windows drop the rail, and the rail is where the board lives.
-             This is the same destination, reachable when it isn't on screen. -->
-        <button type="button" id="m-board-toggle" class="btn-icon board-toggle" title="Show the board" aria-label="Show the board" aria-pressed="false">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="16" rx="1"/></svg>
-        </button>
-        <button type="button" id="m-color" class="group-color" title="Change colour" aria-label="Change group colour" aria-haspopup="true" aria-expanded="false"></button>
+        <div class="head-identity">
+          <button type="button" id="m-side-toggle" class="btn-icon" title="Show or hide the group list" aria-label="Toggle group list" aria-expanded="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+          </button>
+          <!-- Narrow windows drop the rail, and the rail is where the board lives.
+               This is the same destination, reachable when it isn't on screen. -->
+          <button type="button" id="m-board-toggle" class="btn-icon board-toggle" title="Show the board" aria-label="Show the board" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="16" rx="1"/></svg>
+          </button>
+          <button type="button" id="m-color" class="group-color" title="Change colour" aria-label="Change group colour" aria-haspopup="true" aria-expanded="false"></button>
 
-        <h1 id="m-title" class="head-name" tabindex="0" role="button" title="Click to rename">Group</h1>
-        <input type="text" id="m-title-input" class="head-name-input" hidden aria-label="Group name" />
+          <h1 id="m-title" class="head-name" tabindex="0" role="button" title="Click to rename">Group</h1>
+          <input type="text" id="m-title-input" class="head-name-input" hidden aria-label="Group name" />
 
-        <span id="m-archived-flap" class="archived-flap" hidden>Archived</span>
-        <span id="m-tabs-badge" class="group-badge mono"></span>
+          <span id="m-archived-flap" class="archived-flap" hidden>Archived</span>
+          <span id="m-tabs-badge" class="group-badge mono"></span>
+        </div>
 
         <div class="head-actions">
           <button id="m-continue" class="btn-head-primary">
@@ -114,7 +117,7 @@
               <span id="m-dep-label" class="bar-label"></span>
               <span id="m-dep-flap"></span>
             </div>
-            <div id="m-dep-tiles"></div>
+            <div id="m-dep-clock"></div>
           </div>
         </div>
       </div>

@@ -16,7 +16,7 @@ body[data-surface="panel"]:has(#p-toast:not([hidden])) .app {
 /* No motion in the panel: it sits beside the page all the time, so nothing in
    it slides, fades, flips or wipes. States still change, just instantly. This
    also covers the popup rules the panel inherits (toasts, the trash bar, the
-   opened-tab wash, countdown flips). The one exception is the glow on a tab
+   opened-tab wash). The one exception is the glow on a tab
    you just opened, which fades out rather than switching off (.is-fading). */
 body[data-surface="panel"] *,
 body[data-surface="panel"] *::before,
@@ -28,6 +28,44 @@ body[data-surface="panel"] *::after {
 /* One layout per panel, picked with its own toggle: no View menu. */
 body[data-surface="panel"] .view-wrap { display: none; }
 body[data-surface="panel"] #view-btn { display: none; }
+
+body[data-surface="panel"] .panel-tools {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  padding: 0 var(--space-1) var(--space-2);
+}
+.panel-tools .tag-filter[hidden] { display: none; }
+body[data-surface="panel"] .panel-tools .tag-filter { padding: 0; }
+body[data-surface="panel"] .panel-sort {
+  display: flex; align-items: center; gap: 6px; margin-left: auto;
+  font-size: var(--text-xs); color: var(--text-tertiary);
+}
+.panel-sort select {
+  font: inherit; color: var(--text-primary); background: var(--bg-card);
+  border: 1px solid var(--field-border); border-radius: var(--radius-sm); padding: 4px;
+}
+.pn-grip, .pn-done {
+  color: var(--text-tertiary); border: none; background: transparent;
+  display: flex; align-items: center; justify-content: center; border-radius: var(--radius-sm);
+}
+.pn-grip { cursor: grab; width: 20px; height: 24px; flex: none; padding: 0; }
+.pn-grip svg { pointer-events: none; }
+.pn-grip.is-dragging { cursor: grabbing; color: var(--accent-text); }
+.pn-grip:hover, .pn-done:hover { background: var(--bg-hover); color: var(--text-primary); }
+.pn-grip:focus-visible, .pn-done:focus-visible, .panel-sort select:focus-visible {
+  outline: 2px solid var(--accent-line); outline-offset: 1px;
+}
+#groups [data-insert="before"] { box-shadow: inset 0 2px var(--accent-line); }
+#groups [data-insert="after"] { box-shadow: inset 0 -2px var(--accent-line); }
+.pn-done {
+  font: inherit; font-size: var(--text-xs); gap: 7px; cursor: pointer;
+  min-height: 24px; padding: 2px 6px; margin-top: 4px;
+}
+.pn-done::before {
+  content: ""; width: 5px; height: 5px; border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
+}
+.pn-done[aria-expanded="true"]::before { transform: rotate(45deg) translateY(-1px); }
+#groups > .pn-done { margin: 0 0 0 24px; }
 
 /* ---- Group list ------------------------------------------------------------ */
 .pn-sec {
@@ -96,25 +134,17 @@ body[data-surface="panel"] #view-btn { display: none; }
 /* What's being dragged toward the drop bar dims in place. */
 .pn-icon.is-dragging, .pt-tab.is-dragging, .pn-name.is-dragging, .pt-toggle.is-dragging { opacity: 0.4; }
 
-.pn-group.is-archived, .pt-group.is-archived { opacity: 0.72; }
-.pn-group.is-archived:hover, .pn-group.is-archived:focus-within,
-.pt-group.is-archived:hover, .pt-group.is-archived:focus-within { opacity: 1; }
+.is-archived:not(:hover, :focus-within) :is(.pn-name, .pt-name) { color: var(--text-tertiary); }
+.is-archived:not(:hover, :focus-within) .pt-sw { opacity: 0.5; }
 
-/* Clock over status word, right-aligned. Tiles go flat here: the panel is a
-   list, not the board, and boxed tiles would cost a line of height. */
+/* Clock over status word, right-aligned. */
 .pn-time { margin-left: auto; flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.pn-clock { font-size: var(--text-base); gap: 0; }
-.pn-clock .dep-tile { width: auto; height: auto; background: none; border: 0; }
-.pn-clock .dep-tile::after, .pn-clock .dep-tile::before { content: none; }
-.pn-clock .dep-gap { width: 0.3em; }
-.pn-status.dep-flap {
-  padding: 0; border: 0; background: none; font-family: var(--font-ui);
-  font-size: 9px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-tertiary);
-}
+.pn-clock { font-size: var(--text-base); }
+.pn-status.dep-flap { padding: 0; border: 0; background: none; font-size: var(--text-2xs); color: var(--text-tertiary); }
 .pn-status.dep-flap[data-kind="delayed"]  { color: var(--status-delayed); }
 .pn-status.dep-flap[data-kind="boarding"] { color: var(--accent-text); }
-.pn-status.dep-flap[data-kind="ontime"],
-.pn-status.dep-flap[data-kind="departed"] { color: var(--status-ontime); }
+.pn-status.dep-flap[data-kind="ontime"]   { color: var(--status-ontime); }
+.pn-status.dep-flap[data-kind="departed"] { display: none; } /* the clock already says "Done" */
 .pn-status.dep-flap[data-kind="idle"]     { color: var(--status-idle); }
 
 /* ---- Tab icons --------------------------------------------------------------
@@ -128,7 +158,7 @@ body[data-surface="panel"] #view-btn { display: none; }
 }
 .pn-icon img { width: 20px; height: 20px; border-radius: 4px; display: block; }
 .pn-letter {
-  font-size: 11px; font-weight: 700; line-height: 1; color: var(--bg-base);
+  font-size: 12px; font-weight: 700; line-height: 1; color: var(--on-tint);
   width: 20px; height: 20px; display: grid; place-items: center;
   border-radius: 4px; background: var(--g);
 }
@@ -139,16 +169,18 @@ body[data-surface="panel"] #view-btn { display: none; }
    pointer on its bottom edge doesn't drop the hover and jitter. */
 .pn-icon:hover {
   background: var(--border-strong); z-index: 1; transform: translateY(-3px);
-  box-shadow: 0 0 0 2px var(--text-secondary), 0 4px 6px rgb(0 0 0 / 0.5);
+  box-shadow: 0 0 0 2px var(--text-secondary), 0 4px 6px var(--shadow);
 }
 .pn-icon:hover::before { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 3px; }
 @media (prefers-reduced-motion: reduce) {
   .pn-icon:hover { transform: none; box-shadow: 0 0 0 2px var(--text-secondary); }
   .pn-icon:hover::before { content: none; }
 }
-.pn-icon.is-done { opacity: 0.3; }
-.pn-icon.is-done:hover { opacity: 0.7; }
-.pn-icon.is-next { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+/* Done: a faded icon, or a grey tile with a letter that still reads. */
+.pn-icon.is-done img { opacity: 0.5; }
+.pn-icon.is-done:hover img { opacity: 0.8; }
+.pn-icon.is-done .pn-letter { background: var(--bg-hover); color: var(--text-tertiary); }
+.pn-icon.is-next { outline: 1.5px solid var(--accent-line); outline-offset: 1px; }
 .pn-icon:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 1px; z-index: 2; }
 /* A click answers at once: the icon sits pressed while the button is down,
    then wears a ring and glow in its group colour for a moment after the tab
@@ -189,7 +221,7 @@ body[data-surface="panel"] .pn-icon.is-fading {
   padding: var(--space-2) var(--space-3); font-size: var(--text-xs); color: var(--text-tertiary);
 }
 
-/* A collection's clock already says it ("NEW", "2D"); its word only adds news when it's idle. */
+/* A collection's clock already says it ("New", "2d"); its word only adds news when it's idle. */
 .pn-status[data-visit-as]:not([data-kind="idle"]) { display: none; }
 
 /* ---- Overflow dropdown -------------------------------------------------------
@@ -201,7 +233,7 @@ body[data-surface="panel"] .pn-icon.is-fading {
   max-height: calc(6 * 24px + 12px); overflow-y: auto;
   padding: 6px; border-radius: var(--radius-md);
   background: var(--bg-surface); border: 1px solid var(--border-strong);
-  box-shadow: 0 8px 20px rgb(0 0 0 / 0.5);
+  box-shadow: 0 8px 20px var(--shadow);
 }
 
 /* ---- Layout toggle (header) -------------------------------------------------- */
@@ -216,9 +248,9 @@ body[data-surface="panel"] #panel-layout { display: inline-flex; }
 .panel-layout-btn:hover { color: var(--text-primary); }
 
 /* ---- Tree (A2) ----------------------------------------------------------------
-   26px group lines, 22px tab lines. */
+   34px group lines, 30px tab lines. */
 .pt-group {
-  display: flex; align-items: center; gap: 4px; height: 26px;
+  display: flex; align-items: center; gap: 4px; height: 34px;
   padding: 0 var(--space-3) 0 6px;
 }
 .pt-group:hover { background: var(--bg-surface); }
@@ -245,14 +277,26 @@ body[data-surface="panel"] #panel-layout { display: inline-flex; }
 .pt-clock[data-visit-as][data-kind="idle"] { color: var(--status-idle); }
 
 .pt-tab {
-  position: relative; display: flex; align-items: center; gap: 7px; height: 22px;
+  position: relative; display: flex; align-items: center; gap: 7px; height: 30px;
   padding: 0 var(--space-3) 0 30px; font-size: var(--text-sm);
+}
+/* The tree line: an elbow from under the group's chevron into each line, and
+   the trunk running on past every line but the last. It sits in the indent the
+   tabs already had, so titles keep their width. */
+.pt-tab::before, .pt-more::before, .pt-empty::before {
+  content: ""; position: absolute; left: 11px; top: 0; width: 14px; height: 50%;
+  border: solid var(--text-faint); border-width: 0 0 1px 1px;
+  border-bottom-left-radius: var(--radius-sm); pointer-events: none;
+}
+.pt-tab:has(+ .pt-tab, + .pt-more, + .pn-done)::after {
+  content: ""; position: absolute; left: 11px; top: 0; bottom: 0;
+  border-left: 1px solid var(--text-faint); pointer-events: none;
 }
 /* The pointed-at row gets a stronger fill and a bar on its left edge. */
 .pt-tab:hover, .pt-tab:focus-within { background: var(--border-strong); box-shadow: inset 2px 0 0 var(--text-secondary); }
 .pt-tab.is-next { background: var(--accent-soft); }
 .pt-fav { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
-.pt-fav img, .pt-fav .pn-letter { width: 16px; height: 16px; font-size: 9px; }
+.pt-fav img, .pt-fav .pn-letter { width: 16px; height: 16px; font-size: 11px; }
 .pt-title {
   flex: 1; min-width: 0; padding: 0; border: 0; background: none; cursor: pointer;
   font: inherit; color: var(--text-primary); text-align: left;
@@ -260,7 +304,7 @@ body[data-surface="panel"] #panel-layout { display: inline-flex; }
 }
 .pt-tab:active { background: var(--border-strong); }
 .pt-tab.is-opened { background: color-mix(in srgb, var(--g) 22%, transparent); box-shadow: inset 2px 0 0 var(--g); }
-.pt-opened { display: none; flex: none; font-size: 9px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: color-mix(in srgb, var(--g) 65%, white); }
+.pt-opened { display: none; flex: none; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: color-mix(in srgb, var(--g) 35%, var(--text-primary)); }
 .pt-tab.is-opened .pt-opened, .pt-tab.is-fading .pt-opened { display: inline; }
 .pt-tab.is-fading .pt-opened { opacity: 0; }
 .pt-tab.is-opened .pt-host, .pt-tab.is-opened .pt-next,
@@ -276,7 +320,7 @@ body[data-surface="panel"] .pt-tab.is-fading .pt-opened {
 }
 .pt-tab.is-done .pt-title { color: var(--text-tertiary); text-decoration: line-through; }
 .pt-host { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-tertiary); }
-.pt-next { flex: none; font-size: 9px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-text); }
+.pt-next { flex: none; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-text); }
 /* Actions float over the site on hover, so a row never reflows. */
 .pt-acts {
   position: absolute; right: var(--space-2); top: 50%; transform: translateY(-50%);
@@ -291,7 +335,7 @@ body[data-surface="panel"] .pt-tab.is-fading .pt-opened {
 .pt-acts button:hover { color: var(--text-primary); background: var(--border-strong); }
 .pt-tab.is-done .pt-done { color: var(--status-ontime); }
 .pt-more, .pt-empty {
-  display: block; height: 22px; padding: 0 0 0 53px; border: 0; background: none; text-align: left;
+  position: relative; display: block; height: 30px; padding: 0 0 0 30px; border: 0; background: none; text-align: left;
   font: inherit; font-size: var(--text-xs); color: var(--text-tertiary);
 }
 .pt-more { cursor: pointer; width: 100%; }
@@ -318,10 +362,10 @@ body[data-surface="panel"] #new-group-btn svg { width: 14px; height: 14px; }
 body[data-surface="panel"] .panel-search { display: flex; }
 .panel-search {
   flex: 1; min-width: 0; height: 26px; align-items: center; gap: 6px;
-  padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md);
+  padding: 0 var(--space-2); border: 1px solid var(--field-border); border-radius: var(--radius-md);
   background: var(--bg-card); color: var(--text-tertiary);
 }
-.panel-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.panel-search:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-line); }
 .panel-search input {
   flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none;
   font: inherit; font-size: var(--text-sm); color: var(--text-primary);
@@ -341,14 +385,14 @@ body[data-surface="panel"] .panel-search { display: flex; }
 body[data-surface="panel"] .header { flex-wrap: wrap; row-gap: 4px; }
 body[data-surface="panel"] .panel-hover { display: flex; }
 .panel-hover {
-  flex: 0 0 100%; min-width: 0; height: 40px; overflow: hidden;
-  align-items: center; gap: 8px; white-space: nowrap;
+  flex: 0 0 100%; min-width: 0; height: 48px; overflow: hidden;
+  align-items: center; gap: 8px; white-space: normal;
   font-size: var(--text-sm); color: var(--text-tertiary);
 }
 .ph-fav { flex: none; width: 20px; height: 20px; display: grid; place-items: center; }
 .ph-fav img, .ph-fav .pn-letter { width: 20px; height: 20px; font-size: 11px; border-radius: 4px; }
 .ph-sw { flex: none; width: 10px; height: 10px; margin: 0 5px; border-radius: 3px; background: var(--g); }
-.ph-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.ph-text { white-space: nowrap; flex: 1; min-width: 0; display: grid; gap: 2px; }
 .ph-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .ph-title {
   flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;

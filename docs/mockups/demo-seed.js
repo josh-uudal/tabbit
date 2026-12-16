@@ -1,5 +1,5 @@
 /**
- * @file Made-up groups for the features page mockup (docs/mockups/features-page.html).
+ * @file Made-up groups for the live demos on the website (index.html).
  * test/harness.html loads them with ?seed=demo, so the page shows the real
  * popup, side panel and group page with demo content instead of a drawn copy.
  */
