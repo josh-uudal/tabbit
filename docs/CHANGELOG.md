@@ -77,21 +77,22 @@ uses [Semantic Versioning](https://semver.org/).
   wash in the group's colour across it, and swaps its meta line for *↗ Opened*
   for a moment. The tab still opens in the background, so you can open several
   in a row. With reduced motion only the *Opened* tag shows.
-- **Follow navigation is one click away.** An unfolded popup row has a
-  *Follow* / *Following* toggle in its button bar, the folded hover tray and
-  the switcher carry it as an icon, and the detail page shows it as a chip
-  beside the summary line. Each saves the moment it's clicked, with *Undo* in a
+- **Follow navigation is one click away.** Every popup row and
+  the switcher have it as an icon that turns amber when it's on, and the
+  detail page shows it as a chip beside the summary line. Each saves the moment it's clicked, with *Undo* in a
   toast; turning it on says it starts with the next tab you open from the
   group. Before, it was settable only when creating a group or behind the
   detail page's settings panel and its *Save changes*.
 
 ### Removed
+- **The popup's *Resume* and *Random* buttons.** The tabs are listed right
+  above, so click the one you want. Both are still on the group page.
 - **The popup's *Open all tabs* icon.** It's gone from the folded rows' hover
   tray and the switcher's header. An unfolded row's *Open all* button and the
   **O** key still open a whole group, as does the detail page's *Open all*.
 - **The popup's *Continue* button.** The tabs sit right above it, so picking
-  one is quicker than a button that picks for you. Collections keep *Resume*
-  and *Random*, and the detail page keeps its own *Continue*.
+  one is quicker than a button that picks for you. The detail
+  page keeps its own *Continue*, and *Resume* and *Random* for collections.
 - **The popup's *Save window* button.** The header now carries **New group**
   instead, which opens the create form with nothing ticked, in either layout —
   before, the board's only way to start a group was to take the whole window.
@@ -105,6 +106,10 @@ uses [Semantic Versioning](https://semver.org/).
   A, O) still work; the line spelling them out is gone.
 
 ### Changed
+- **A smaller popup.** It's narrower, and each group takes a shorter row with
+  its name on the left and its time on the right. When you point at a group,
+  its buttons no longer cover its text. The switcher shows each tab on one
+  line, with the site on the right.
 - **Easier to read.** One typeface everywhere, Atkinson Hyperlegible Next,
   which is designed for legibility. Text is larger and brighter, finished and
   archived items are no longer faded until you can't read them, and keyboard
@@ -185,8 +190,8 @@ uses [Semantic Versioning](https://semver.org/).
   picks up the tab you were last in; *Open a random one* dips in anywhere.
   Bookmark collections get a *Rediscover* shelf of tabs you haven't opened in
   a month. New sorts: *Last visited* and *Longest unvisited*. The rail and
-  popup show each collection's last visit, and popup rows offer *Resume* and
-  *Random*.
+  popup show each collection's last visit, and a popup row names the tab you
+  were last in.
 - **Faster tab removal on the detail page.** Two ways besides the drawer's
   Remove button, both with the same undo toast:
   - **Delete / Backspace** removes the selected tab. Ignored while typing in a

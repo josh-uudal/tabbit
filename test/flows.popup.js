@@ -62,40 +62,37 @@ export async function run(chrome) {
   await wait(300);
   T("a row unfolds in place", rowOf("g-alpha").querySelector(".row-toggle").getAttribute("aria-expanded"), "true");
   T("to its tabs", rowOf("g-alpha").querySelectorAll(".dep-row-body .sw-tile").length >= 1, true);
-  T("with open all, add-this-tab and follow, and no continue",
+  T("with open all and add-this-tab, and nothing that picks a tab for you",
     [...rowOf("g-alpha").querySelectorAll(".dep-row-bar .row-btn")].map((b) => b.textContent),
-    ["Open all", "+ This tab", "Follow"]);
+    ["Open all", "+ This tab"]);
   // Unfolded, the row's other actions join the bar, so each one shows once.
   const iconLabels = (id) => [...rowOf(id).querySelectorAll(".dep-row-bar .row-icons button")]
     .map((b) => b.getAttribute("aria-label").replace(/^Unpin$/, "Pin"));
   T("an unfolded row has no hover tray", rowOf("g-alpha").querySelector(".group-actions"), null);
-  T("its other actions end the button bar", iconLabels("g-alpha"), ["Pin", "Archive", "Open group page", "More actions"]);
+  T("its other actions end the button bar", iconLabels("g-alpha"), ["Pin", "Follow navigation", "Archive", "Open group page", "More actions"]);
   T("nothing is offered twice",
     rowOf("g-alpha").querySelectorAll('[aria-label="Open all tabs"], [aria-label="Add this tab"]').length, 0);
   const barRect = rowOf("g-alpha").querySelector(".dep-row-bar").getBoundingClientRect();
   const iconsRect = rowOf("g-alpha").querySelector(".row-icons").getBoundingClientRect();
   T("pushed to the bar's right edge, on the same line",
-    [iconsRect.width > 0, Math.abs(iconsRect.right - barRect.right) <= 1, iconsRect.bottom <= barRect.bottom], [true, true, true]);
+    [iconsRect.width > 0, Math.abs(iconsRect.right - barRect.right) <= 1, barRect.height <= 30], [true, true, true]);
 
   // --- follow navigation, one click from the row ---------------------------------
-  const followPill = (id) => rowOf(id).querySelector(".dep-row-bar .row-follow");
+  const followPill = (id) => rowOf(id).querySelector('.row-icons [data-action="follow"]');
   const alphaFollows = async () =>
     (await chrome.storage.local.get("groups")).groups.find((g) => g.id === "g-alpha").followNavigation;
-  T("an unfolded row offers follow as a labelled toggle",
-    [followPill("g-alpha")?.textContent, followPill("g-alpha")?.getAttribute("aria-pressed")], ["Follow", "false"]);
-  T("and not twice — the bar's icons leave it out",
-    rowOf("g-alpha").querySelectorAll('.row-icons [data-action="follow"]').length, 0);
+  T("an unfolded row offers follow as a toggle", followPill("g-alpha")?.getAttribute("aria-pressed"), "false");
   followPill("g-alpha").click();
   await wait(400);
   T("one click turns following on in storage", await alphaFollows(), true);
-  T("the pill says so",
-    [followPill("g-alpha").textContent, followPill("g-alpha").getAttribute("aria-pressed")], ["Following", "true"]);
+  T("the icon lights up",
+    [followPill("g-alpha").classList.contains("is-active"), followPill("g-alpha").getAttribute("aria-pressed")], [true, "true"]);
   T("a toast says when it starts, with Undo",
     [$("p-toast").textContent.includes("next time"), !!$("p-toast").querySelector(".toast-action")], [true, true]);
   $("p-toast").querySelector(".toast-action").click();
   await wait(400);
   T("undo turns it back off", await alphaFollows(), false);
-  T("and the pill goes with it", followPill("g-alpha").textContent, "Follow");
+  T("and the icon goes with it", followPill("g-alpha").getAttribute("aria-pressed"), "false");
   const esc = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   followPill("g-alpha").click();
   await wait(400);
@@ -189,18 +186,16 @@ export async function run(chrome) {
     [trayFollow("g-alpha").classList.contains("is-active"), trayFollow("g-beta").classList.contains("is-active")], [false, true]);
   T("and the bar's icons are gone with the body", rowOf("g-alpha").querySelector(".row-icons"), null);
 
-  // --- collections: a visit that ticks, resume, and a random pick ------------------
+  // --- collections: a visit that ticks, and the tab you were last in ------------------
   const betaClock = () => rowOf("g-beta").querySelector(".dep-row-clock");
   T("a collection row's clock ticks as a visit", [betaClock().dataset.visitAs, betaClock().dataset.depAs], ["short", undefined]);
   const barLabels = (id) => [...rowOf(id).querySelectorAll(".dep-row-bar .row-btn")].map((b) => b.textContent);
   rowOf("g-beta").querySelector(".row-toggle").click();
   await wait(300);
-  T("an empty collection has nothing to pick from", barLabels("g-beta"), ["Open all", "+ This tab", "Following"]);
+  T("a collection has the same buttons as any group", barLabels("g-beta"), ["Open all", "+ This tab"]);
   [...rowOf("g-beta").querySelectorAll(".dep-row-bar .row-btn")].find((b) => b.textContent === "+ This tab").click();
   await wait(400);
-  T("a following collection resumes, and offers a random one", barLabels("g-beta"), ["Resume", "Random", "Open all", "+ This tab", "Following"]);
-  T("resume is the main action", rowOf("g-beta").querySelector(".row-btn-primary")?.textContent, "Resume");
-  T("and the row names what it resumes", rowOf("g-beta").querySelector(".row-next").textContent.startsWith("Resume: "), true);
+  T("before any visit, a following collection says what's next", rowOf("g-beta").querySelector(".row-next").textContent.startsWith("Next: "), true);
   const idleProbe = document.createElement("span");
   idleProbe.className = "dep-row-clock dep-visit";
   idleProbe.dataset.kind = "idle";
@@ -208,27 +203,40 @@ export async function run(chrome) {
   T("idle is the same colour as on the group page", getComputedStyle(idleProbe).color, light ? "rgb(107, 80, 16)" : "rgb(201, 164, 92)");
   idleProbe.remove();
   chrome._log.length = 0;
-  rowOf("g-beta").querySelector(".row-random").click();
+  rowOf("g-beta").querySelector(".sw-tile").click();
   await wait(300);
-  T("random opens a tab from the collection", chrome._log.filter((e) => e.api === "tabs.create").length, 1);
+  T("after one, it names the tab you were last in", rowOf("g-beta").querySelector(".row-next").textContent.startsWith("Last opened: "), true);
   await closeOpened();
+  const withDone = (await chrome.storage.local.get("groups")).groups;
+  const betaTabs = withDone.find((g) => g.id === "g-beta").tabs;
+  betaTabs.push({ ...betaTabs[0], id: "g-beta-last", title: "Read and done", done: true, lastOpenedAt: Date.now() + 1000 });
+  await chrome.storage.local.set({ groups: withDone });
+  for (let i = 0; i < 2; i++) { rowOf("g-beta").querySelector(".row-toggle").click(); await wait(300); } // redraws
+  T("even if you have ticked it off since", rowOf("g-beta").querySelector(".row-next").textContent, "Last opened: Read and done");
+  betaTabs.pop();
+  await chrome.storage.local.set({ groups: withDone });
+  await wait(400);
   rowOf("g-beta").querySelector(".row-toggle").click();
   await wait(300);
 
   // --- compact rows ----------------------------------------------------------------
-  T("the view button names the board", $("view-btn-label").textContent, "Board · Comfortable rows");
+  T("the view button names the board", $("view-btn-label").textContent, "Board");
   document.querySelector(".view-opt[data-rows='compact']").click();
   await wait(300);
   T("compact rows are one line",
     document.querySelector("#groups .dep-row-head").getBoundingClientRect().height <= 34, true);
   T("and drop the next-tab line", getComputedStyle(document.querySelector("#groups .row-next")).display, "none");
-  T("status moves into its own column",
-    getComputedStyle(document.querySelector("#groups .board-head-status")).display !== "none", true);
+  const compactTime = rowOf("g-alpha").querySelector(".dep-row-time");
+  T("status sits beside the time", compactTime.querySelector(".dep-row-status").getBoundingClientRect().right <=
+    compactTime.querySelector(".dep-row-clock").getBoundingClientRect().left, true);
   T("the choice is saved", (await chrome.storage.local.get("settings")).settings.popupRowStyle, "compact");
-  T("and named on the button", $("view-btn-label").textContent, "Board · Compact rows");
   document.querySelector(".view-opt[data-rows='comfortable']").click();
   await wait(300);
-  T("comfortable comes back", $("view-btn-label").textContent, "Board · Comfortable rows");
+  T("comfortable comes back", getComputedStyle(document.querySelector("#groups .row-next")).display !== "none", true);
+  T("and stays short", document.querySelector("#groups .dep-row-head").getBoundingClientRect().height <= 46, true);
+  const nameBox = rowOf("g-alpha").querySelector(".row-title").getBoundingClientRect();
+  const timeBox = rowOf("g-alpha").querySelector(".dep-row-time").getBoundingClientRect();
+  T("the name leads the row and the time ends it", [nameBox.left < timeBox.left, nameBox.right <= timeBox.left], [true, true]);
 
   // --- keyboard ---------------------------------------------------------------------
   const toggles = () => [...document.querySelectorAll("#groups .row-toggle")];
@@ -352,11 +360,10 @@ export async function run(chrome) {
   await wait(300);
   const swActions = labels(document.querySelector(".sw-head-actions"));
   const swHead = document.querySelector(".sw-head");
-  const boxes = [".sw-head-title", ".sw-head-meta", ".sw-head-actions"].map((c) => swHead.querySelector(c).getBoundingClientRect());
-  const overlap = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-  T("the switcher's stats don't run into its buttons", [overlap(boxes[0], boxes[2]), overlap(boxes[1], boxes[2]),
-    swHead.querySelector(".sw-head-meta").scrollWidth > swHead.querySelector(".sw-head-meta").clientWidth], [false, false, false]);
   const swMeta = swHead.querySelector(".sw-head-meta");
+  T("the switcher's stats don't run into its buttons",
+    [swMeta.getBoundingClientRect().right <= swHead.querySelector(".sw-head-actions").getBoundingClientRect().left, swMeta.scrollWidth > swMeta.clientWidth], [true, false]);
+  T("the chip names the group, so the line under it doesn't", swHead.textContent.includes(document.querySelector(".sw-chip.is-active .sw-chip-name").textContent), false);
   const swFlap = swMeta.querySelector(".dep-flap");
   const swKind = swFlap.dataset.kind;
   swFlap.dataset.kind = "departed";
@@ -376,8 +383,7 @@ export async function run(chrome) {
   const tray = card.querySelector(".group-actions");
   T("actions are hidden at rest", getComputedStyle(tray).opacity, "0");
   T("and cannot be clicked while hidden", getComputedStyle(tray).pointerEvents, "none");
-  T("they reserve their width while hidden, so revealing shifts nothing",
-    tray.getBoundingClientRect().width > 0, true);
+  T("they take no room from the text while hidden", getComputedStyle(tray).position, "absolute");
   T("the fold toggle stays outside the tray — it is not hover furniture",
     !!card.querySelector(".dep-row-head > .row-toggle") && !card.querySelector(".group-actions .row-toggle"), true);
 
@@ -386,10 +392,13 @@ export async function run(chrome) {
   // simulated. The resting half above is the half that can silently go wrong.
   const revealRule = [...document.styleSheets].flatMap((s) => {
     try { return [...s.cssRules]; } catch { return []; }
-  }).find((r) => r.selectorText && r.selectorText.includes(".group:focus-within .group-actions"));
+  }).find((r) => r.selectorText && r.selectorText.includes(".group-actions:focus-within") && r.style.opacity);
   T("a reveal rule exists for hover and focus", !!revealRule, true);
   T("it covers hover too", !!revealRule && revealRule.selectorText.includes(".group:hover"), true);
   T("it turns them on", revealRule && revealRule.style.opacity, "1");
+  T("and puts them in the row, so the text stops short of them", revealRule && revealRule.style.position, "static");
+  rowOf("g-alpha").querySelector(".row-toggle").focus();
+  T("focus on the name alone keeps the time", getComputedStyle(rowOf("g-alpha").querySelector(".dep-row-time")).display, "flex");
   T("and makes them clickable again", revealRule && revealRule.style.pointerEvents, "auto");
 
   // --- no deadline means nothing to remind about ------------------------------
