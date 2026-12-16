@@ -253,10 +253,7 @@ body {
    accent grows out of the middle and the tick lands just behind it —
    one motion, rather than a square snapping between two states.
 
-   Callers resize the box with width/height (and border-radius) only:
-   the tick is sized in percentages of the box and centred with a
-   transform, so it stays centred at any size. --check-stroke sets the
-   tick's line weight for boxes big enough to want a heavier one.
+   The tick and its stroke scale together from 12px rows to 22px cards.
 
    The recess is a background gradient and not an inset shadow on
    purpose: box-shadow here belongs to the callers' focus and hover rings.
@@ -265,14 +262,14 @@ input[type="checkbox"].check {
   appearance: none;
   -webkit-appearance: none;
   width: 16px; height: 16px;
-  border: 1.5px solid var(--text-faint);
+  border: 1px solid var(--text-faint);
   border-radius: 4px;
   background: var(--check-well);
   cursor: pointer;
   position: relative;
   flex: none;
   margin: 0;
-  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 /* The accent fill. It sits over the border (inset by minus the border width)
    so its rounded corners match the box's outer edge — a fill clipped to the
@@ -280,41 +277,46 @@ input[type="checkbox"].check {
 input[type="checkbox"].check::before {
   content: "";
   position: absolute;
-  inset: -1.5px;
+  inset: -1px;
   border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--accent-line);
   background: var(--accent);
   transform: scale(0);
-  transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+  transition: transform 150ms ease-out;
 }
-input[type="checkbox"].check:hover { border-color: var(--accent-line); }
+input[type="checkbox"].check:enabled:hover {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
 input[type="checkbox"].check:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--accent-line);
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
 }
 input[type="checkbox"].check:checked { border-color: var(--accent-line); }
 input[type="checkbox"].check:checked::before { transform: scale(1); }
-/* Always present, scaled away when unticked — a pseudo-element created by
-   :checked has nothing to animate from, so it would pop in fully formed.
-   The 45° rotation pivots the L about its centre; translating up a touch
-   puts the visual weight of the tick (not its bounding box) in the middle. */
+/* A single rounded stroke avoids uneven diagonals in compact rows. */
 input[type="checkbox"].check::after {
   content: "";
   position: absolute;
-  left: 50%; top: 46%;
-  width: 28%; height: 56%;
-  box-sizing: border-box;
-  border: solid var(--on-accent);
-  border-width: 0 var(--check-stroke, 2px) var(--check-stroke, 2px) 0;
-  transform: translate(-50%, -50%) rotate(45deg) scale(0);
-  transition: transform 0.14s ease;
+  inset: -1px;
+  background: var(--on-accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.2 6.6 11.3 12.5 5' fill='none' stroke='black' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  transform: scale(0);
+  transition: transform 90ms ease-in;
 }
 input[type="checkbox"].check:checked::after {
-  transform: translate(-50%, -50%) rotate(45deg) scale(1);
-  transition: transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.4) 0.07s;
+  transform: scale(1);
+  transition: transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 35ms;
 }
 input[type="checkbox"].check:disabled { opacity: 0.4; cursor: default; }
+@media (forced-colors: active) {
+  input[type="checkbox"].check { appearance: auto; }
+  input[type="checkbox"].check::before,
+  input[type="checkbox"].check::after { content: none; }
+}
 /* The states still differ without the motion between them. */
 @media (prefers-reduced-motion: reduce) {
+  input[type="checkbox"].check,
   input[type="checkbox"].check::before,
   input[type="checkbox"].check::after,
   input[type="checkbox"].check:checked::after { transition: none; }

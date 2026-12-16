@@ -739,7 +739,6 @@ input::placeholder { color: var(--text-tertiary); }
    scales with the box, so only the box is resized here. */
 .tabs-stack.is-compact .tab-card input[type="checkbox"].check {
   width: 16px; height: 16px; border-radius: 4px;
-  --check-stroke: 2px;
 }
 
 .tabs-stack.is-compact .tab-card-open,
@@ -752,23 +751,11 @@ input::placeholder { color: var(--text-tertiary); }
 .tabs-stack.is-minimal .tab-card { padding: 2px 8px; }
 
 
-/* The done checkbox is the primary action on each card, so it is the largest
-   control on it — but it reads as a checkbox, not a button: one clean border,
-   no resting halo. Hover borrows the accent so it's obvious what a click
-   does; the ring is kept for hover and keyboard focus. */
+/* Give the primary action a larger target. */
 .tab-card input[type="checkbox"].check {
   width: 22px; height: 22px;
   border-radius: 6px;
-  border-color: var(--text-faint);
-  --check-stroke: 2.5px;
 }
-.tab-card input[type="checkbox"].check:hover {
-  border-color: var(--accent-line);
-  box-shadow: 0 0 0 4px var(--accent-soft);
-}
-/* The resting border above out-specifies the base rule's checked colour, so
-   the accent has to be restated here. */
-.tab-card input[type="checkbox"].check:checked { border-color: var(--accent-line); }
 
 .tab-card-thumb {
   width: 112px; min-width: 112px; aspect-ratio: 16 / 10;
@@ -940,11 +927,7 @@ input::placeholder { color: var(--text-tertiary); }
 .detail-title-row { display: flex; align-items: flex-start; gap: var(--space-3); }
 .detail-title-row input[type="checkbox"].check {
   width: 20px; height: 20px; border-radius: 6px; margin-top: 2px;
-  border-color: var(--text-faint);
-  --check-stroke: 2.5px;
 }
-.detail-title-row input[type="checkbox"].check:hover { border-color: var(--accent-line); }
-.detail-title-row input[type="checkbox"].check:checked { border-color: var(--accent-line); }
 .detail-title {
   flex: 1; min-width: 0; margin: 0;
   font-size: var(--text-lg); font-weight: 500; color: var(--text-primary);
@@ -1243,11 +1226,11 @@ body.is-board .content {
 .board.is-rows-compact .board-row { padding: 2px 6px; }
 .board.is-rows-compact .board-row .tab-card-fav { width: 12px; height: 12px; }
 .board.is-rows-compact .board-row-title { font-size: var(--text-sm); }
-.board.is-rows-compact .board-row input[type="checkbox"].check { width: 13px; height: 13px; --check-stroke: 1.5px; }
+.board.is-rows-compact .board-row input[type="checkbox"].check { width: 13px; height: 13px; }
 .board.is-rows-minimal .board-row { padding: 1px 6px; gap: 6px; }
 .board.is-rows-minimal .board-row .tab-card-fav { display: none; }
 .board.is-rows-minimal .board-row-title { font-size: var(--text-sm); }
-.board.is-rows-minimal .board-row input[type="checkbox"].check { width: 12px; height: 12px; --check-stroke: 1.5px; }
+.board.is-rows-minimal .board-row input[type="checkbox"].check { width: 12px; height: 12px; }
 .board.is-rows-minimal .board-panel-body { gap: 0; }
 
 .board-row.is-dragging { opacity: 0.4; }
