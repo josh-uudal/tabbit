@@ -5,10 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tabbit: save tab groups with a deadline</title>
 <meta name="description" content="A free tab manager for Chrome and Brave. Save the tabs for a task, set when it’s due, and get reminded before the deadline.">
-<!-- The site's home page, served by GitHub Pages from the repo root. Built from
-     docs/mockups/features-page.html. Made-up content in the screens. Ideas borrowed from getstackboard.com/features:
+<!-- The site's home page, served by GitHub Pages from the repo root. Made-up content in the screens. Ideas borrowed from getstackboard.com/features:
      each section shows the feature as live HTML, cards carry their shortcut, and demo
-     details are concrete. Colors, fonts and the departure board all come from tokens.css. -->
+     details are concrete. Colors and fonts come from tokens.css. -->
 <link rel="stylesheet" href="./config/tokens.css">
 <style>
 /* ds-allow-hardcode:start: standalone mockup; sizes are page layout, colors all come from tokens.css */
@@ -49,7 +48,7 @@ kbd {
 
 /* ---------- Hero ---------- */
 .hero { padding: 72px 0 56px; border-bottom: 1px solid var(--border); }
-.hero .wrap { display: grid; grid-template-columns: 1fr 520px; gap: 56px; align-items: center; }
+.hero .wrap { display: grid; grid-template-columns: 1fr 560px; gap: 48px; align-items: center; }
 .eyebrow { font: 500 12px/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent-text); }
 h1 { font: 600 52px/1.08 var(--font-ui); letter-spacing: -1.2px; margin: 16px 0 20px; }
 h1 em { font-style: normal; color: var(--accent-text); }
@@ -64,15 +63,12 @@ h1 em { font-style: normal; color: var(--accent-text); }
 .frame-bar .title { font-weight: 600; font-size: 14px; }
 .frame-bar .demo-tag { margin-left: auto; }
 
-.dot { width: 10px; height: 10px; border-radius: 3px; }
 
 /* ---------- Feature sections ---------- */
 section.feature { padding: 88px 0; border-bottom: 1px solid var(--border); scroll-margin-top: 64px; }
 .feature-head { display: grid; grid-template-columns: 1fr 1.15fr; gap: 56px; align-items: center; margin-bottom: 40px; }
 .feature.flip .feature-head > :first-child { order: 2; }
-.gate { display: inline-flex; align-items: center; gap: 10px; font: 500 12px/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-secondary); }
-.gate .dot { width: 12px; height: 12px; }
-h2 { font: 600 36px/1.15 var(--font-ui); letter-spacing: -0.6px; margin: 14px 0 14px; }
+h2 { font: 600 36px/1.15 var(--font-ui); letter-spacing: -0.6px; margin: 0 0 14px; }
 .feature-head p { font-size: 17px; color: var(--text-secondary); max-width: 30em; }
 
 .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
@@ -133,7 +129,19 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
 .page-behind i.hd { width: 60%; height: 18px; margin-bottom: 20px; }
 .sub { font-size: 17px; color: var(--text-secondary); max-width: 30em; }
 .live .clip { overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-xl); background: var(--bg-base); box-shadow: 0 24px 60px -24px #000; }
-.live iframe { display: block; border: 0; transform-origin: 0 0; }
+.live { min-width: 0; }
+.live iframe { display: block; border: 0; width: 100%; }
+.live .clip { max-width: 562px; }
+.feature-wide .live .clip { max-width: none; }
+.side .live .clip { max-width: 340px; }
+@media (max-width: 980px) {
+  .feature-wide iframe { height: 690px; }
+}
+@media (max-width: 420px) {
+  .seg { display: flex; flex-direction: column; }
+  .frame-bar { flex-wrap: wrap; }
+  .panel-wrap { grid-template-columns: minmax(0, 1fr); }
+}
 .live::after { content: "Real Tabbit screen, demo data"; display: block; margin-top: 10px; font: 500 12px/1.4 var(--font-mono); color: var(--text-tertiary); }
 .side .live::after { content: "Real Tabbit screen, demo data"; display: block; margin-top: 10px; font: 500 12px/1.4 var(--font-mono); color: var(--text-tertiary); }
 .side .live .clip { border: 0; border-radius: 0; box-shadow: none; }
@@ -164,7 +172,7 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
 <header class="hero">
   <div class="wrap">
     <div>
-      <h1>Every tab group gets a <em>departure time.</em></h1>
+      <h1>Every tab group gets a <em>deadline.</em></h1>
       <p class="lede">Save the tabs for a task, set when it’s due, and let Tabbit close them. It reminds you before the deadline and reopens the next tab you haven’t read.</p>
       <div class="cta-row">
         <a class="btn btn-primary" href="https://github.com/josh-uudal/tabbit/archive/refs/heads/main.zip">Download Tabbit, it’s free</a>
@@ -178,7 +186,7 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
       </ul>
     </div>
 
-    <div class="live" data-w="560" data-h="480"><div class="clip"><iframe src="./test/harness.html?seed=demo" title="Demo: Tabbit's popup as a departure board, with five made-up groups" inert tabindex="-1" loading="lazy"></iframe></div></div>
+    <div class="live"><div class="clip"><iframe height="450" src="./test/harness.html?seed=demo" title="Demo: Tabbit's popup listing five made-up groups, soonest deadline first" inert tabindex="-1" loading="lazy"></iframe></div></div>
   </div>
 </header>
 
@@ -189,11 +197,10 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
   <div class="wrap">
     <div class="feature-head">
       <div>
-        <div class="gate"><span class="dot" style="background:var(--group-purple)"></span>Gate 01 · Save</div>
         <h2>Too many tabs? Save them as a group.</h2>
         <p>Tick the tabs that belong to one task, name it and give it a deadline. Tabbit keeps the links and closes the tabs.</p>
       </div>
-      <div class="live" data-w="560" data-h="580"><div class="clip"><iframe src="./test/harness.html?seed=demo" title="Demo: the new group form with four tabs ticked" inert tabindex="-1" loading="lazy" data-drive="new-group"></iframe></div></div>
+      <div class="live"><div class="clip"><iframe height="580" src="./test/harness.html?seed=demo" title="Demo: the new group form with four tabs ticked" inert tabindex="-1" loading="lazy" data-drive="new-group"></iframe></div></div>
     </div>
     <div class="cards">
       <div class="card"><span class="ic" style="background:var(--group-purple)">W</span><h3>Save the whole window</h3><p>One click saves every tab in the window as a group.</p></div>
@@ -209,7 +216,6 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
   <div class="wrap">
     <div class="feature-head">
       <div>
-        <div class="gate"><span class="dot" style="background:var(--group-yellow)"></span>Gate 02 · Remind</div>
         <h2>Due Friday? You’ll hear about it in time.</h2>
         <p>Choose how many reminders you want and when they should come: early, evenly spread, or close to the deadline.</p>
       </div>
@@ -231,7 +237,7 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
       </div>
     </div>
     <div class="cards">
-      <div class="card"><span class="ic" style="background:var(--group-yellow)">D</span><h3>A deadline on every group</h3><p>Each group shows a countdown and a status: on time, boarding, delayed or departed.</p></div>
+      <div class="card"><span class="ic" style="background:var(--group-yellow)">D</span><h3>A deadline on every group</h3><p>Each group shows a countdown and a status: on track, due soon, overdue or done.</p></div>
       <div class="card"><span class="ic" style="background:var(--group-yellow)">R</span><h3>Zero to ten reminders</h3><p>They arrive even when every Tabbit window is closed.</p></div>
       <div class="card"><span class="ic" style="background:var(--group-yellow)">W</span><h3>Groups that repeat</h3><p>A weekly reading list unticks itself each week.</p></div>
       <div class="card"><span class="ic" style="background:var(--group-yellow)">C</span><h3>Or no deadline at all</h3><p>Collections keep links for later and tell you how long since your last visit.</p></div>
@@ -244,11 +250,10 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
   <div class="wrap">
     <div class="feature-head">
       <div>
-        <div class="gate"><span class="dot" style="background:var(--group-green)"></span>Gate 03 · Continue</div>
         <h2>Pick up where you stopped, not at tab one.</h2>
         <p>Continue opens the next tab you haven’t finished. The group page shows how far you got and what’s next.</p>
       </div>
-      <div class="live" data-w="1100" data-h="470"><div class="clip"><iframe src="./test/harness.html?seed=demo&surface=modal" title="Demo: a group page with two of five tabs done and the next one marked" inert tabindex="-1" loading="lazy"></iframe></div></div>
+      <div class="live"><div class="clip"><iframe height="540" src="./test/harness.html?seed=demo&surface=modal" title="Demo: a group page with two of five tabs done and the next one marked" inert tabindex="-1" loading="lazy"></iframe></div></div>
     </div>
     <div class="cards">
       <div class="card"><span class="ic" style="background:var(--group-green)">C</span><h3>Continue</h3><p>Reopens only the next unfinished tab, so the rest stay closed.</p></div>
@@ -264,7 +269,6 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
   <div class="wrap">
     <div class="feature-head">
       <div>
-        <div class="gate"><span class="dot" style="background:var(--group-blue)"></span>Gate 04 · Side panel</div>
         <h2>Keep every group beside the page.</h2>
         <p>Open the side panel and your groups sit next to what you’re reading. Drag a tab onto Done, Archive or Delete.</p>
       </div>
@@ -274,7 +278,7 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
           <div class="page-behind" aria-hidden="true">
             <i class="hd"></i><i></i><i style="width:92%"></i><i style="width:85%"></i><i style="width:40%"></i><br><i></i><i style="width:88%"></i><i style="width:70%"></i>
           </div>
-          <div class="side"><div class="live" data-w="340" data-h="520"><div class="clip"><iframe src="./test/harness.html?seed=demo&surface=panel" title="Demo: the side panel with five made-up groups" inert tabindex="-1" loading="lazy"></iframe></div></div></div>
+          <div class="side"><div class="live"><div class="clip"><iframe height="640" src="./test/harness.html?seed=demo&surface=panel" title="Demo: the side panel with five made-up groups" inert tabindex="-1" loading="lazy"></iframe></div></div></div>
         </div>
       </div>
     </div>
@@ -291,7 +295,6 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
 <section class="feature" id="free">
   <div class="wrap free">
     <div>
-      <div class="gate"><span class="dot" style="background:var(--accent)"></span>Gate 05 · Free</div>
       <h2>Free, and it never leaves your computer.</h2>
       <p class="sub">Your groups live in your browser’s own storage. There is no account to make and no server to send them to. The code is open on GitHub.</p>
 
@@ -301,6 +304,7 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
       <div class="amt">$0</div>
       <ul>
         <li>Every feature, with no paid tier</li>
+        <li>Dark and light themes</li>
         <li>No account and no ads</li>
         <li>Works offline</li>
         <li>Export a backup any time</li>
@@ -314,7 +318,6 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
   <div class="wrap">
     <div class="feature-head install-head">
       <div>
-        <div class="gate"><span class="dot" style="background:var(--accent)"></span>Gate 06 · Install</div>
         <h2>Install it in a minute.</h2>
         <p class="sub">Tabbit isn’t on the Chrome Web Store yet, so you load it yourself. It takes four steps, and the code you load is the same code you can read on GitHub.</p>
         <div class="cta-row install-cta">
@@ -359,19 +362,6 @@ function setMode(m) {
 }
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 setMode('even');
-
-// Live frames: the real pages render at their own width, scaled down to fit the column.
-function fit() {
-  document.querySelectorAll('.live').forEach(box => {
-    const w = +box.dataset.w, h = +box.dataset.h, f = box.querySelector('iframe');
-    const p = box.parentElement, cs = getComputedStyle(p);
-    const room = p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const k = Math.min(1, room / w);
-    f.style.width = w + 'px'; f.style.height = h + 'px'; f.style.transform = `scale(${k})`;
-    const c = box.firstElementChild; c.style.width = w * k + 'px'; c.style.height = h * k + 'px';
-  });
-}
-addEventListener('resize', fit); fit();
 
 // The Save demo fills in the real form once the popup has booted.
 document.querySelectorAll('iframe').forEach(f => f.addEventListener('load', () => {

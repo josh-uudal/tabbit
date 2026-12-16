@@ -7,6 +7,8 @@
  */
 
 import { paintDeparture, refreshDepartures } from "../lib/departures.js";
+import { GROUP_COLOR_HEX } from "../config/constants.js";
+import { contrastRatio } from "./contrast.js";
 
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,60 +30,40 @@ export async function run(chrome) {
   /** Whether an element is actually off the screen, not merely [hidden]. */
   const shown = (el) => !!el && el.offsetParent !== null;
   const progressSegmentsFor = window.__tabbitProgressSegments;
-  /** Wait for any first-load flip animation to land on its real characters. */
-  const settle = async () => {
-    for (let i = 0; i < 80 && document.querySelector("[data-flipping]"); i++) await wait(50);
-  };
-  await settle();
-
   // --- boot ------------------------------------------------------------------
   T("opens the group named in the query string", $("m-title").textContent, "Reading list");
+  const header = document.querySelector(".head-row");
+  header.style.width = "411px";
+  T("the group name fits beside the rail in a narrow window", $("m-title").scrollWidth <= $("m-title").clientWidth, true);
+  header.style.removeProperty("width");
   const railHeads = () => [...document.querySelectorAll("#m-side-list .side-title")].map((h) => h.textContent);
   T("every group is listed in the rail", document.querySelectorAll("#m-side-list .side-item").length, 2);
-  T("the rail splits departures from collections", railHeads(), ["Departures", "Collections"]);
+  T("the rail splits departures from collections", railHeads(), ["Deadlines", "Collections"]);
   const firstDue = document.querySelector("#m-side-list .side-item .side-due");
   T("a departure shows its countdown", firstDue?.textContent, "3d");
   T("keyed by status", firstDue?.dataset.kind, "ontime");
   const dues = [...document.querySelectorAll("#m-side-list .side-item .side-due")];
-  T("a collection shows its last visit instead", [dues[1]?.dataset.visitAs, dues[1]?.textContent], ["short", "new"]);
+  T("a collection shows its last visit instead", [dues[1]?.dataset.visitAs, dues[1]?.textContent], ["short", "New"]);
   T("not a departure", dues[1]?.dataset.depAs, undefined);
   T("both tabs render", document.querySelectorAll("#m-tabs .tab-card").length, 2);
   T("progress counts the done tab", $("m-progress-text").textContent, "1 / 2 done");
 
   // --- departure header ------------------------------------------------------
-  T("the header flap says the group is on time", $("m-dep-flap").textContent, "On time");
+  T("the header says the group is on track", $("m-dep-flap").textContent, "On track");
   T("and is keyed for styling", $("m-dep-flap").dataset.kind, "ontime");
-  T("the tiles count down in days and hours",
-    [...$("m-dep-tiles").querySelectorAll(".dep-tile")].map((t) => t.textContent).join(""), "3D23H");
-  T("the tiles are spoken as a sentence",
-    $("m-dep-tiles").getAttribute("aria-label").startsWith("Departs in 3 days 23 hours"), true);
-
-  // --- first load flips the clocks in -------------------------------------------
-  T("the header tiles flipped in on first load", $("m-dep-tiles").dataset.flipped, "1");
-  T("and so did the rail's countdowns",
-    document.querySelector("#m-side-list .side-due")?.dataset.flipped, "1");
-  const spun = document.createElement("div");
-  document.body.appendChild(spun);
-  const soon = Date.now() + 3 * 86400000 + 30 * 60000;
-  paintDeparture(spun, { deadline: soon, tabs: [] }, "tiles", { flip: true });
-  T("a flip is under way straight after painting", spun.dataset.flipping, "1");
-  T("its spoken label is already the real time", spun.getAttribute("aria-label"), "Departs in 3 days");
-  await settle();
-  T("and it lands on the real characters",
-    [...spun.querySelectorAll(".dep-tile")].map((t) => t.textContent).join(""), "3D00H");
-  T("then stops", spun.dataset.flipping, undefined);
-  const plain = document.createElement("span");
-  paintDeparture(plain, { deadline: soon, tabs: [] }, "short");
-  T("without the flip option it paints at once", [plain.textContent, plain.dataset.flipping], ["3d", undefined]);
-  spun.remove();
+  T("the clock counts down in days and hours", $("m-dep-clock").textContent, "3d 23h");
+  T("and is spoken as a sentence",
+    $("m-dep-clock").getAttribute("aria-label").startsWith("Due in 3 days 23 hours"), true);
 
   const selectedOrNull = () => document.querySelector("#m-tabs .tab-card.is-selected");
   // --- timetable density ---------------------------------------------------------
   const styleIs = () => $("m-style-toggle").dataset.style;
   for (let i = 0; i < 4 && styleIs() !== "timetable"; i++) { $("m-style-toggle").click(); await wait(300); }
-  T("the tab list can be a timetable", $("m-tabs").classList.contains("is-timetable"), true);
+  T("the tab list can be a table", $("m-tabs").classList.contains("is-timetable"), true);
   T("with column heads", [...document.querySelectorAll("#m-tabs .tt-head span")].map((s) => s.textContent),
     ["No.", "Tab", "Saved", "Status"]);
+  T("folded Done rows stay hidden in the table", shown(document.querySelector("#m-tabs .tab-section.is-collapsed .tab-card")), false);
+  T("an empty filter has no clear button", shown($("m-search-clear")), false);
   const firstRow = document.querySelector("#m-tabs .tab-section:not(.is-collapsed) .tab-card");
   // The heads are a separate grid from the rows; they only read as columns if
   // their edges agree (an auto-width last column once let them drift 46px).
@@ -114,24 +96,41 @@ export async function run(chrome) {
   for (let i = 0; i < 4 && styleIs() !== "thumb"; i++) { $("m-style-toggle").click(); await wait(300); }
   T("and thumbnails are still one click round", styleIs(), "thumb");
 
-  // --- amber marks actions and boarding, nothing else --------------------------
+  // --- amber marks actions and due soon, nothing else --------------------------
   const css = (el, prop, pseudo) => getComputedStyle(el, pseudo)[prop];
   const segs = () => [...document.querySelectorAll("#m-progress .seg")];
   T("progress is one segment per tab", segs().length, 2);
   T("the done one is filled", segs().filter((s) => s.classList.contains("is-done")).length, 1);
-  T("in the group's own colour, not the accent",
-    css(document.querySelector("#m-progress .seg.is-done"), "backgroundColor"), "rgb(91, 155, 255)");
+  const headerFill = css(document.querySelector("#m-progress .seg.is-done"), "backgroundColor");
+  const light = chrome._local.settings.theme === "light";
+  if (!light) T("the dark progress bar keeps its group colour", headerFill, "rgb(91, 155, 255)");
   T("and says so to a screen reader", $("m-progress").firstElementChild.getAttribute("aria-label"), "1 of 2 done");
   const big = document.createElement("div");
   big.appendChild(progressSegmentsFor({ tabs: Array.from({ length: 30 }, (_, i) => ({ done: i < 12 })) }));
   T("thirty tabs become one continuous bar", big.querySelector(".segs").classList.contains("is-continuous"), true);
   T("filled to the done share", big.querySelector(".seg-fill").style.width, "40%");
+  const sample = progressSegmentsFor({ tabs: [{ done: true }, { done: false }] });
+  big.appendChild(sample);
+  big.hidden = true;
+  document.body.appendChild(big);
+  for (const [name, color] of Object.entries(GROUP_COLOR_HEX)) {
+    big.style.setProperty("--seg-color", color);
+    const fill = css(sample.firstElementChild, "backgroundColor");
+    const track = css(sample.lastElementChild, "backgroundColor");
+    T(`${name} progress has 3:1 contrast on both bar styles`, [
+      contrastRatio(fill, track) >= 3,
+      contrastRatio(css(big.querySelector(".seg-fill"), "backgroundColor"),
+        css(big.querySelector(".is-continuous"), "backgroundColor")) >= 3,
+    ], [true, true]);
+    if (name === "blue") T("the header uses the blue group fill", headerFill, fill);
+  }
+  big.remove();
   const none = progressSegmentsFor({ tabs: [] });
   T("an empty group has an empty bar, not no bar", [none.className, none.getAttribute("aria-label")],
     ["segs is-continuous", "0 of 0 done"]);
   const activeRow = document.querySelector("#m-side-list .side-item.is-active");
-  T("the selected rail row is lifted, not amber", css(activeRow, "backgroundColor"), "rgb(38, 34, 28)");
-  T("and outlined in a neutral line", css(activeRow, "borderTopColor"), "rgb(58, 52, 42)");
+  T("the selected rail row is lifted, not amber", css(activeRow, "backgroundColor"), light ? "rgb(230, 223, 207)" : "rgb(38, 34, 28)");
+  T("and outlined in a neutral line", css(activeRow, "borderTopColor"), light ? "rgb(181, 171, 150)" : "rgb(58, 52, 42)");
   // The schedule renders lazily, so probe the reminder line's classes directly.
   const track = document.createElement("div");
   track.className = "rline-track";
@@ -139,8 +138,8 @@ export async function run(chrome) {
   dot.className = "rline-dot";
   track.appendChild(dot);
   document.body.appendChild(track);
-  T("reminder dots are neutral, not amber", css(dot, "backgroundColor"), "rgb(237, 230, 214)");
-  T("the deadline end of the line is red", css(track, "backgroundColor", "::after"), "rgb(255, 106, 77)");
+  T("reminder dots are neutral, not amber", css(dot, "backgroundColor"), light ? "rgb(31, 27, 20)" : "rgb(245, 240, 228)");
+  T("the deadline end of the line is red", css(track, "backgroundColor", "::after"), light ? "rgb(179, 38, 12)" : "rgb(255, 106, 77)");
   track.remove();
 
   // --- colour names match what is on screen ------------------------------------
@@ -148,20 +147,20 @@ export async function run(chrome) {
   T("the cyan swatch is announced as cyan", swatchNames.includes("Cyan group color"), true);
   T("nothing is announced as yellow", swatchNames.some((n) => /yellow/i.test(n)), false);
 
-  T("the header says exactly when it departs", $("m-dep-label").textContent.startsWith("Departs "), true);
-  T("on the right of the header, at board size",
-    getComputedStyle($("m-dep-tiles")).fontSize,
-      matchMedia("(max-width: 720px)").matches ? "20px" : "40px");
+  T("the header says exactly when it is due", $("m-dep-label").textContent.startsWith("Due "), true);
+  T("countdown uses the responsive group page size",
+    getComputedStyle($("m-dep-clock")).fontSize,
+      matchMedia("(max-width: 720px)").matches ? "20px" : "24px");
 
   // A deadline passing while you watch flips the status without a reload.
   const live = document.createElement("span");
   document.body.appendChild(live);
   paintDeparture(live, { deadline: Date.now() + 900, tabs: [] }, "flap");
-  T("a near deadline is boarding", live.dataset.kind, "boarding");
+  T("a near deadline is due soon", live.dataset.kind, "boarding");
   // The ticker runs once a second at whatever phase it started on, so only
   // deadline + one full period is sure to include a tick after the deadline.
   await wait(2200);
-  T("and is delayed once it passes, by the ticker alone", live.dataset.kind, "delayed");
+  T("and is overdue once it passes, by the ticker alone", live.dataset.kind, "delayed");
   live.remove();
 
   // --- checkbox rendering ----------------------------------------------------
@@ -187,7 +186,7 @@ export async function run(chrome) {
   T("progress follows", $("m-progress-text").textContent, "2 / 2 done");
   T("both segments fill when both are done",
     [...document.querySelectorAll("#m-progress .seg.is-done")].length, 2);
-  T("finishing every tab departs the group", $("m-dep-flap").textContent, "Departed");
+  T("finishing every tab finishes the group", $("m-dep-flap").textContent, "Done");
 
   // --- removing a tab: Delete key and drag-to-trash ---------------------------
   const alphaTabs = async () => (await chrome.storage.local.get("groups")).groups
@@ -292,8 +291,6 @@ export async function run(chrome) {
     await wait(400);
   }
   T("both groups can be put up", document.querySelectorAll(".board-panel").length, 2);
-  T("columns opened after load don't flip",
-    document.querySelector('.board-panel[data-group-id="g-alpha"] .board-panel-dep .dep-tiles')?.dataset.flipped, undefined);
   // A narrow window turns the board into an accordion with one column open, and
   // a folded column (a spine) carries no departure row — so open each first.
   const flapOf = async (id) => {
@@ -304,12 +301,12 @@ export async function run(chrome) {
     }
     return panel().querySelector(".board-panel-dep .dep-flap")?.textContent;
   };
-  // Every tab in Reading list was ticked earlier, so it has departed.
-  T("a finished column says so", await flapOf("g-alpha"), "Departed");
+  // Every tab in Reading list was ticked earlier, so it is done.
+  T("a finished column says so", await flapOf("g-alpha"), "Done");
   T("a collection's column shows its last visit", [await flapOf("g-beta"),
-    document.querySelector('.board-panel[data-group-id="g-beta"] .board-panel-dep .dep-flap')?.dataset.visitAs], ["New", "flap"]);
-  T("columns count down in tiles",
-    document.querySelectorAll('.board-panel:not(.is-collapsed) .board-panel-dep .dep-tile').length > 0, true);
+    document.querySelector('.board-panel[data-group-id="g-beta"] .board-panel-dep .dep-flap')?.dataset.visitAs], ["", "flap"]);
+  T("and how long ago in its clock",
+    document.querySelector('.board-panel[data-group-id="g-beta"] .board-panel-dep .dep-clock')?.textContent, "New");
   // Narrow, only the column opened last stays open — the empty collection, by
   // now, which has no segments — so look at Reading list itself, reopened.
   await flapOf("g-alpha");
@@ -422,7 +419,6 @@ export async function run(chrome) {
   const rerender = async () => {
     $("m-board-toggle").click(); await wait(400);
     $("m-board-toggle").click(); await wait(400);
-    await settle();
   };
   /** Rewrite g-alpha from the seed with a patch, and re-render the page. */
   const withAlpha = async (patch) => {
@@ -434,10 +430,10 @@ export async function run(chrome) {
     // Earlier blocks tick and untick tabs; pin the state this block reads.
     tabs: g.tabs.map((t) => (t.id === "t1" ? { ...t, done: false, lastOpenedAt: twoHoursAgo } : { ...t, done: true })) }));
   T("a collection's header shows its last visit", $("m-dep-label").textContent, "Last visited 2 hours ago");
-  T("its flap stands by", [$("m-dep-flap").dataset.kind, $("m-dep-flap").textContent], ["recent", "Standby"]);
-  T("its tiles count hours", $("m-dep-tiles").getAttribute("aria-label"), "Last visited 2 hours ago");
+  T("with no status word while it is recent", [$("m-dep-flap").dataset.kind, $("m-dep-flap").textContent], ["recent", ""]);
+  T("its clock counts hours", $("m-dep-clock").getAttribute("aria-label"), "Last visited 2 hours ago");
   refreshDepartures(document, Date.now() + 3600000);
-  T("the label ticks with the tiles", [$("m-dep-label").textContent, $("m-dep-tiles").getAttribute("aria-label")],
+  T("the label ticks with the clock", [$("m-dep-label").textContent, $("m-dep-clock").getAttribute("aria-label")],
     ["Last visited 3 hours ago", "Last visited 3 hours ago"]);
   refreshDepartures();
   T("progress becomes what kind of collection it is",
@@ -460,19 +456,19 @@ export async function run(chrome) {
   await withAlpha((g) => ({ deadline: null, followNavigation: true, lastOpenedAt: twoHoursAgo,
     tabs: g.tabs.map((t) => (t.id === "t1" ? { ...t, done: false, lastOpenedAt: twoHoursAgo } : { ...t, done: true })) }));
   refreshDepartures();
-  T("the ticker leaves a visit a visit", [$("m-dep-tiles").dataset.depAs, $("m-dep-flap").textContent], [undefined, "Standby"]);
+  T("the ticker leaves a visit a visit", [$("m-dep-clock").dataset.depAs, $("m-dep-flap").textContent], [undefined, ""]);
 
   await withAlpha(() => ({ deadline: null, followNavigation: false, lastOpenedAt: null }));
   T("a bookmark collection has nothing to resume", shown($("m-continue")), false);
   T("so the random pick is the primary action", $("m-random").classList.contains("btn-head-primary"), true);
-  T("a never-opened collection is new", $("m-dep-flap").textContent, "New");
+  T("a never-opened collection is new", $("m-dep-clock").textContent, "New");
   T("and says it keeps bookmarks", $("m-progress-text").textContent, "2 tabs · bookmarks");
 
   await withAlpha(() => ({}));
   T("a departure again once it has a deadline", $("m-dep-flap").dataset.kind, "ontime");
   T("and drops the visit marks", $("m-dep-flap").dataset.visitAs, undefined);
   refreshDepartures();
-  T("the label stays the departure time under the ticker", $("m-dep-label").textContent.startsWith("Departs "), true);
+  T("the label stays the due time under the ticker", $("m-dep-label").textContent.startsWith("Due "), true);
   T("random goes away for a departure", shown($("m-random")), false);
   T("continue is continue again", $("m-continue").textContent.trim(), "Continue");
   T("progress is segments again", [$("m-progress-label").textContent, $("m-progress").children.length > 0], ["Progress", true]);

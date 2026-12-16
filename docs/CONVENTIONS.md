@@ -19,7 +19,7 @@ The project is flat (no `src/` wrapper):
   background context.
 - **`popup/`, `modal/`, `options/`** — UI surfaces. Each holds its own `.html`,
   `.css`, and `.js`.
-- **`docs/`** — project documentation (this file, PLAN, ARCHITECTURE, CHANGELOG).
+- **`docs/`** — project documentation (this file, ARCHITECTURE, CHANGELOG).
 - **`icons/`** — toolbar/store icons.
 
 **File names are `kebab-case`**: `service-worker.js`, `tokens.css`.
@@ -74,30 +74,32 @@ both token files and they must be kept in sync.
 ## UI
 
 - **Import `tokens.css` first** in every UI stylesheet, then layer on top.
-- **`color-scheme: dark`** is set on `:root` so native controls (scrollbars, the
-  date picker) render dark; don't fight it with manual overrides.
-- **Mono font for data.** Numbers, dates, URLs, counts, and cache sizes use
-  `var(--font-mono)` (or the `.mono` class). Everything else uses the UI font.
-  The one exception is the departure board: countdown tiles and status flaps
-  use `var(--font-display)` (Doto), and nothing else does.
+- **Colours come from tokens, always.** A raw colour works in one theme and
+  breaks the other. For the usual traps use `--shadow`, `--accent-line` (focus
+  rings and state borders), `--on-tint` (text on a group colour) and
+  `--on-status` (text on `--danger`).
+- **One typeface.** Numbers that change or line up get `.mono`, which only
+  evens out digit widths.
 - **Contrast floors.** Text the user reads needs **4.5:1** against its surface;
   icons, borders, and decoration need **3:1**. On this palette that means:
   `--text-primary` / `--text-secondary` / `--text-tertiary` are all safe for
   words; **`--text-faint` is decoration only** (separators, placeholders,
   disabled marks) — never put a sentence, a label, or an empty state on it.
   Amber is legible as text on its own (9.6:1 on a card), but words still use
-  `--accent-text` so the fill can change without dragging copy with it. Check
+  `--accent-text` (the light theme's amber fill is unreadable as text). Don't
+  fade text with `opacity`; pick a quieter colour. `?audit=1` on the test
+  harness measures all of this while the flows run; try `&theme=light` too. Check
   tinted backgrounds too: a lifted surface needs its text to step up a level.
-- **Amber means "act" or "boarding", nothing else.** Primary buttons, focus
-  rings, the ticked checkbox, drop indicators and the boarding flap use the
-  accent; progress, selection and calendar marks do not — on a departure
-  board, an amber bar reads as a status.
-- **Nothing below 10px.** Small type fails on contrast before it fails on size,
+- **Amber means "act" or "due soon", nothing else.** Primary buttons, focus
+  rings, the ticked checkbox, drop indicators and the due soon label use the
+  accent; progress, selection and calendar marks do not, because an amber bar
+  reads as a status.
+- **No text below 11px.** Small type fails on contrast before it fails on size,
   and fixing the color of 9px text doesn't make it readable.
 - **Shared components live in `tokens.css`** (`.switch`, `.check`), not copied
   into each surface's stylesheet. A surface may override size, never behavior.
 - **Sentence case** for all labels and headings — never Title Case or ALL CAPS.
-  The one exception is visual: departure flaps and board column labels are
+  The one exception is visual: section and column labels are
   uppercased **in CSS** (`text-transform`); the markup stays sentence case, so
   screen readers say the word rather than spelling out capitals.
 - **Font sizes come from the type scale** (`--text-2xs` … `--text-2xl` in
@@ -125,7 +127,7 @@ Keep messages short and prefixed by type, so history is scannable:
 ```
 feat: add expandable group detail to popup
 fix: skip reminders that fall in the past
-docs: update plan for the saved-only model
+docs: describe the saved-only model
 refactor: drop live persistence and tabGroups
 chore: bump manifest to 0.2.0
 ```
@@ -136,8 +138,8 @@ Common types: `feat`, `fix`, `docs`, `refactor`, `style`, `chore`.
 
 ## Documentation
 
-- **`PLAN.md` is the spec.** When a decision changes, update PLAN.md in the same
-  commit as the code. Stale specs are worse than none.
+- **`ARCHITECTURE.md` says how it works.** When that changes, update it in the
+  same commit as the code. Stale docs are worse than none.
 - **`CHANGELOG.md`** gets an entry whenever something user-visible changes.
 - **Code comments explain *why*, not *what*.** The code already says what it
   does; comments capture the reasoning that isn't obvious from reading it.

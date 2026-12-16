@@ -3,87 +3,20 @@
    The single source of truth for the look of every UI surface.
    Import this at the top of popup.css, options.css, etc.
 
-   Fonts are self-hosted under assets/fonts/. They used to come
-   from Google Fonts, which meant every popup open announced
-   itself to a third party and the type fell back offline —
-   neither acceptable in an extension that otherwise makes no
-   network requests at all.
+   The font is self-hosted under assets/fonts/: nothing here may
+   ask a third party for anything.
 
-   IBM Plex Sans for the UI, IBM Plex Mono for data (SIL OFL, see
-   assets/fonts/OFL-IBMPlex.txt). Plex is static, so each weight the
-   app uses (400, 500, 600, 700) is its own file; a weight in between
-   resolves to the nearest one. The files are the complete ones from
-   IBM's release, so every glyph is there without unicode-range.
-   The paths are relative to this file, which is where CSS resolves
-   url() from.
+   Atkinson Hyperlegible Next, one family for everything (SIL OFL,
+   see assets/fonts/OFL-AtkinsonHyperlegibleNext.txt). One variable
+   file covers every weight. The path is relative to this file.
    ============================================================ */
 
 @font-face {
-  font-family: 'IBM Plex Sans';
+  font-family: 'Atkinson Hyperlegible Next';
   font-style: normal;
-  font-weight: 400;
+  font-weight: 200 800;
   font-display: swap;
-  src: url('../assets/fonts/IBMPlexSans-Regular.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'IBM Plex Sans';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url('../assets/fonts/IBMPlexSans-Medium.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'IBM Plex Sans';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('../assets/fonts/IBMPlexSans-SemiBold.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'IBM Plex Sans';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('../assets/fonts/IBMPlexSans-Bold.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'IBM Plex Mono';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('../assets/fonts/IBMPlexMono-Regular.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'IBM Plex Mono';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url('../assets/fonts/IBMPlexMono-Medium.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'IBM Plex Mono';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('../assets/fonts/IBMPlexMono-SemiBold.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'IBM Plex Mono';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('../assets/fonts/IBMPlexMono-Bold.woff2') format('woff2');
-}
-
-/* Doto: the dot-matrix display face. Countdowns and status flaps only — it is
-   a board, not body text, and stops being legible below ~13px. */
-@font-face {
-  font-family: 'Doto';
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url('../assets/fonts/doto-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+2014, U+2212;
+  src: url('../assets/fonts/AtkinsonHyperlegibleNext-wght.ttf') format('truetype');
 }
 
 :root {
@@ -100,35 +33,37 @@
   /* --- Borders (hairline) --- */
   --border:        #2A261F;
   --border-strong: #3A342A;
+  --field-border: var(--text-faint);
 
-  /* --- Text ---
-     Contrast against --bg-base / --bg-card:
-       primary   15.6 / 13.9   secondary  7.4 / 6.6
-       tertiary   5.3 /  4.7   faint      3.6 / 3.3  (decoration only) */
-  --text-primary:   #EDE6D6;
-  --text-secondary: #A69E8C;
-  --text-tertiary:  #8C8472;
-  --text-faint:     #6E6758;
+  /* --- Text --- faint is for decoration and placeholders only */
+  --text-primary:   #F5F0E4;
+  --text-secondary: #CFC7B6;
+  --text-tertiary:  #B0A896;
+  --text-faint:     #8C8472;
 
-  /* --- Accent (amber) --- actions and "boarding", nothing else */
+  /* --- Accent (amber) --- actions and "due soon", nothing else */
   --accent:      #FFB000;
   --accent-dim:  #E09A00;
   --accent-soft: #FFB00033;
   --on-accent:   #1A1200;   /* dark: white on amber fails contrast */
-  --accent-text: #FFC24D;   /* amber words on dark surfaces, 10.9:1 on a card */
+  --accent-text: #FFC24D;   /* amber words and icons */
+  --accent-line: #FFB000;   /* focus rings, and borders that mark a state */
+  --on-tint:     #14110B;   /* a letter on a group-coloured tile */
+  --shadow:      rgb(0 0 0 / 0.55);
+  --check-well:  linear-gradient(180deg, rgb(0 0 0 / 0.45), rgb(255 255 255 / 0.045)), var(--bg-base);
+  --track:       var(--border-strong);   /* the empty part of a progress bar */
 
   /* --- Semantic status --- */
   --success: #9DBF8A;
   --warning: #F0A05E;
   --danger:  #FF6A4D;
 
-  /* --- Departure status (see lib/departures.js) --- */
+  /* --- Deadline status (see lib/departures.js) --- */
   --status-delayed:      #FF6A4D;   /* text, 6.2:1 on a card */
   --status-delayed-fill: #FF5A3C;   /* flap fill */
   --on-status:           #1A0600;   /* words on that fill */
   --status-boarding:     var(--accent);
   --status-ontime:       #9DBF8A;   /* 8.6:1 on a card */
-  --status-ontime-line:  #3A4A33;   /* the on-time flap's outline */
   --status-idle:         #C9A45C;   /* a collection untouched for 30+ days */
 
   /* --- Tab group colors (keep in sync with GROUP_COLORS in constants.js) ---
@@ -143,20 +78,21 @@
   --group-purple: #A78BFA;
 
   /* --- Typography --- */
-  --font-ui:      'IBM Plex Sans', system-ui, -apple-system, sans-serif;
-  --font-mono:    'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-  --font-display: 'Doto', var(--font-mono);
+  --font-ui:      'Atkinson Hyperlegible Next', system-ui, -apple-system, sans-serif;
+  /* Same face: data is told apart by .mono's even-width digits, not a second font. */
+  --font-mono:    var(--font-ui);
+  --font-display: var(--font-ui);
 
-  /* Type scale. Every font-size in the app is one of these. */
-  --text-2xs: 10px;
-  --text-xs:  11px;
-  --text-sm:  12px;
-  --text-md:  13px;
-  --text-base: 14px;
-  --text-lg:  16px;
+  /* Type scale. Every text size in the app is one of these. */
+  --text-2xs: 12px;
+  --text-xs:  12px;
+  --text-sm:  13px;
+  --text-md:  14px;
+  --text-base: 15px;
+  --text-lg:  18px;
   --text-xl:  20px;
   --text-2xl: 26px;
-  --text-board: 40px;   /* the header's departure tiles */
+  --text-board: 24px;   /* the group page's countdown */
 
   /* --- Radii (tight, board-like) --- */
   --radius-sm: 4px;
@@ -173,6 +109,22 @@
   --space-6: 24px;
 }
 
+/* Light theme: warm paper. The amber fills stay; every colour read as a word
+   or a thin line is darker. Turned on by lib/theme.js. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-base: #FAF7F0;  --bg-surface: #F1ECE0;  --bg-card: #FFFFFF;  --bg-hover: #E6DFCF;
+  --border: #DCD4C3;   --border-strong: #B5AB96;
+  --text-primary: #1F1B14;  --text-secondary: #474135;  --text-tertiary: #5C5546;  --text-faint: #857D6B;
+  --accent-text: #7A4F00;   --accent-line: #966400;
+  --shadow: rgb(60 45 10 / 0.2);
+  --check-well: #FFFFFF;
+  --track: #D3CAB6;
+  --success: #36611F;  --warning: #8F4A00;  --danger: #B3260C;
+  --status-delayed: #B3260C;  --status-delayed-fill: #B3260C;  --on-status: #FFFFFF;
+  --status-boarding: #7A4F00;  --status-ontime: #36611F;  --status-idle: #6B5010;
+}
+
 /* A small reset most UI surfaces will want. */
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -183,10 +135,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Utility: anything that displays data (numbers/dates/urls) uses mono. */
-.mono { font-family: var(--font-mono); }
+/* Utility: numbers that change or line up get even-width digits. */
+.mono { font-variant-numeric: tabular-nums; }
 
-/* Dark, slim scrollbars to match the theme. */
+/* Slim scrollbars to match the theme. */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
@@ -196,11 +148,74 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
 
-/* Make the native date picker's calendar icon visible on dark surfaces. */
-input[type="datetime-local"]::-webkit-calendar-picker-indicator {
-  filter: invert(0.7);
-  cursor: pointer;
+/* ============================================================
+   Date picker — built by lib/date-picker.js around a datetime-local input.
+     .dp      the field: the input plus its calendar button
+     .dp-pop  the calendar, a popover on the body
+   The browser's own calendar icons are hidden; its typing isn't.
+   ============================================================ */
+.dp { position: relative; display: block; }
+.dp > input[type="datetime-local"] { padding-right: 38px; }
+.dp input::-webkit-calendar-picker-indicator,
+.dp-time-input::-webkit-calendar-picker-indicator { display: none; }
+/* The part being typed, in place of the browser's blue. */
+.dp input::-webkit-datetime-edit-fields-wrapper :focus,
+.dp-time-input::-webkit-datetime-edit-fields-wrapper :focus { background: var(--accent); color: var(--on-accent); }
+.dp-btn {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  display: grid; place-items: center; width: 30px; height: 28px; padding: 0;
+  border: 0; border-radius: var(--radius-sm); background: none;
+  color: var(--text-secondary); cursor: pointer;
 }
+.dp-btn:hover, .dp-btn[aria-expanded="true"] { background: var(--bg-hover); color: var(--text-primary); }
+
+.dp-pop {
+  position: fixed; inset: auto; width: 268px; padding: var(--space-2);
+  max-height: calc(100vh - 8px); overflow-y: auto;
+  background: var(--bg-surface); color: var(--text-primary);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-lg);
+  box-shadow: 0 14px 36px var(--shadow); font-family: var(--font-ui);
+}
+.dp-pop button { font-family: inherit; cursor: pointer; }
+.dp-btn:focus-visible, .dp-pop button:focus-visible { outline: 2px solid var(--text-primary); outline-offset: -2px; }
+.dp-pop .dp-done:focus-visible { outline-color: var(--on-accent); }
+.dp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-1); }
+.dp-title { font-size: var(--text-base); font-weight: 600; }
+.dp-nav {
+  display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary);
+}
+.dp-row { display: grid; grid-template-columns: repeat(7, 1fr); }
+.dp-weekday { padding: 4px 0; text-align: center; font-size: var(--text-xs); color: var(--text-tertiary); }
+.dp-pop .dp-day {
+  height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: none; font-family: var(--font-mono); font-size: var(--text-md); color: var(--text-primary);
+}
+.dp-day.is-dim { color: var(--text-tertiary); }
+.dp-day[aria-current="date"] { border-color: var(--text-tertiary); }
+/* Light, not amber: amber means act or due soon, and a picked day is neither. */
+.dp-pop .dp-day[aria-selected="true"] { background: var(--text-primary); color: var(--bg-base); font-weight: 600; }
+.dp-day[aria-selected="true"]:focus-visible { box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--text-primary); }
+.dp-nav:hover, .dp-day:hover { background: var(--bg-hover); color: var(--text-primary); }
+.dp-time { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--space-1); margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--border); }
+.dp-time-input {
+  grid-column: 1 / -1; width: 100%; height: 34px; padding: 0 10px;
+  background: var(--bg-card); color: var(--text-primary);
+  border: 1px solid var(--field-border); border-radius: var(--radius-md); font-size: var(--text-md);
+}
+.dp-quick {
+  height: 30px; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--bg-card); color: var(--text-secondary); font-size: var(--text-sm);
+}
+.dp-quick:hover { background: var(--bg-hover); color: var(--text-primary); }
+.dp-quick[aria-pressed="true"] { border-color: var(--text-primary); color: var(--text-primary); }
+.dp-foot { display: flex; justify-content: space-between; margin-top: var(--space-2); }
+.dp-foot button { height: 32px; padding: 0 var(--space-3); border-radius: var(--radius-md); font-size: var(--text-sm); font-weight: 500; }
+.dp-clear { border: 0; background: none; color: var(--text-secondary); }
+.dp-clear:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.dp-clear:disabled { visibility: hidden; }
+.dp-done { border: 0; background: var(--accent); color: var(--on-accent); }
+.dp-done:hover { background: var(--accent-dim); }
 
 /* ============================================================
    Toggle switch — an on/off control for a single boolean.
@@ -215,7 +230,7 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
 .switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .switch-track {
   width: 34px; height: 20px; border-radius: 999px;
-  background: var(--bg-card); border: 0.5px solid var(--border-strong);
+  background: var(--bg-card); border: 1px solid var(--field-border);
   display: flex; align-items: center; padding: 2px;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
@@ -226,7 +241,7 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
 }
 .switch input:checked + .switch-track { background: var(--accent); border-color: var(--accent); }
 .switch input:checked + .switch-track .switch-thumb { transform: translateX(14px); background: var(--on-accent); }
-.switch input:focus-visible + .switch-track { box-shadow: 0 0 0 3px var(--accent-soft); }
+.switch input:focus-visible + .switch-track { box-shadow: 0 0 0 2px var(--accent-line); }
 .switch input:disabled { cursor: default; }
 
 /* ============================================================
@@ -250,9 +265,9 @@ input[type="checkbox"].check {
   appearance: none;
   -webkit-appearance: none;
   width: 16px; height: 16px;
-  border: 1.5px solid var(--border-strong);
+  border: 1.5px solid var(--text-faint);
   border-radius: 4px;
-  background: var(--bg-base) linear-gradient(180deg, rgba(0, 0, 0, 0.45), rgba(255, 255, 255, 0.045));
+  background: var(--check-well);
   cursor: pointer;
   position: relative;
   flex: none;
@@ -271,12 +286,12 @@ input[type="checkbox"].check::before {
   transform: scale(0);
   transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.3);
 }
-input[type="checkbox"].check:hover { border-color: var(--accent-dim); }
+input[type="checkbox"].check:hover { border-color: var(--accent-line); }
 input[type="checkbox"].check:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-line);
 }
-input[type="checkbox"].check:checked { border-color: var(--accent); }
+input[type="checkbox"].check:checked { border-color: var(--accent-line); }
 input[type="checkbox"].check:checked::before { transform: scale(1); }
 /* Always present, scaled away when unticked — a pseudo-element created by
    :checked has nothing to animate from, so it would pop in fully formed.
@@ -306,12 +321,12 @@ input[type="checkbox"].check:disabled { opacity: 0.4; cursor: default; }
 }
 
 /* ============================================================
-   Departure board — painted by lib/departures.js (paintDeparture).
+   Deadlines — painted by lib/departures.js (paintDeparture).
    Every painted element carries .dep and data-kind; the kind sets
    --dep-color, and the flap its fill.
-     .dep-short  compact mono countdown ("17:58", "3d", "+1d")
-     .dep-flap   status label, uppercased here, sentence case in markup
-     .dep-tiles  split-flap tiles; size it with font-size on the element
+     .dep-short  compact countdown ("19h", "3d", "1d late")
+     .dep-clock  full countdown ("19h 17m"); size it with font-size
+     .dep-flap   status word
    ============================================================ */
 .dep { --dep-color: var(--text-tertiary); }
 .dep[data-kind="delayed"]  { --dep-color: var(--status-delayed); }
@@ -319,59 +334,33 @@ input[type="checkbox"].check:disabled { opacity: 0.4; cursor: default; }
 .dep[data-kind="ontime"]   { --dep-color: var(--text-primary); }
 .dep[data-kind="departed"] { --dep-color: var(--status-ontime); }
 
-.dep-short {
-  font-family: var(--font-mono); font-weight: 500;
-  font-variant-numeric: tabular-nums; white-space: nowrap;
-  color: var(--dep-color);
+.dep-short, .dep-clock {
+  font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--dep-color);
 }
+.dep-short { font-weight: 500; }
+.dep-clock { display: inline-flex; align-items: center; font-weight: 700; line-height: 1.1; }
 
 .dep-flap {
   display: inline-flex; align-items: center; flex: none;
-  font-family: var(--font-display); font-weight: 900; font-size: var(--text-md);
-  letter-spacing: 0.06em; text-transform: uppercase; line-height: 1;
-  padding: 4px 7px 3px; border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong); background: transparent;
+  font-weight: 600; font-size: var(--text-sm); line-height: 1.1;
   color: var(--text-secondary); white-space: nowrap;
+}
+.dep-flap:empty { display: none; }
+/* Only what needs you gets a box: late, due soon, and long untouched. */
+.dep-flap:is([data-kind="delayed"], [data-kind="boarding"], [data-kind="idle"]) {
+  padding: 4px 7px; border: 1px solid; border-radius: var(--radius-sm);
 }
 .dep-flap[data-kind="delayed"]  { background: var(--status-delayed-fill); border-color: var(--status-delayed-fill); color: var(--on-status); }
 .dep-flap[data-kind="boarding"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.dep-flap[data-kind="ontime"]   { color: var(--status-ontime); border-color: var(--status-ontime-line); }
+.dep-flap[data-kind="ontime"],
 .dep-flap[data-kind="departed"] { color: var(--status-ontime); }
-.dep-flap[data-kind="idle"]     { color: var(--status-idle); border-color: var(--status-idle); }
+.dep-flap[data-kind="idle"]     { color: var(--status-idle); }
 
-.dep-tiles {
-  display: inline-flex; align-items: center; gap: 0.12em;
-  font-family: var(--font-display); font-weight: 900; line-height: 1;
-  color: var(--dep-color);
-}
-.dep-tiles[data-kind="none"] { --dep-color: var(--text-faint); }
-.dep-tile {
-  position: relative; display: inline-grid; place-items: center;
-  width: 0.92em; height: 1.3em;
-  background: var(--bg-card); border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-/* The hinge: one dark line across the middle is what makes a tile a flap. */
-.dep-tile::after {
-  content: ""; position: absolute; left: 0; right: 0; top: 50%;
-  height: 1px; background: var(--bg-base);
-}
-/* One frame of the first-load flip (lib/departures.js spinIn): the card folds
-   flat at the hinge and drops back with the next character on it. */
-.dep-tile.is-flip { animation: dep-flip 55ms ease-in; }
-@keyframes dep-flip {
-  0%   { transform: perspective(120px) rotateX(0deg); }
-  50%  { transform: perspective(120px) rotateX(-80deg); }
-  100% { transform: perspective(120px) rotateX(0deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .dep-tile.is-flip { animation: none; }
-}
 /* The timer circle before every countdown (paint() sets --dep-left, 0-100):
    it drains clockwise as the deadline nears. The mask cuts the hole, so it
    sits on any background. */
 .dep-short[data-dep-as]::before,
-.dep-tiles[data-dep-as]::before {
+.dep-clock[data-dep-as]::before {
   content: ""; flex: none; display: inline-block;
   width: 0.9em; height: 0.9em; margin-right: 0.3em; vertical-align: -0.1em;
   border-radius: 50%;
@@ -380,12 +369,10 @@ input[type="checkbox"].check:disabled { opacity: 0.4; cursor: default; }
           mask: radial-gradient(farthest-side, transparent calc(100% - 0.2em), #000 calc(100% - 0.2em + 0.5px));
 }
 .dep[data-kind="ontime"] { --dep-ring: var(--status-ontime); }
-.dep-sep { width: 0.32em; text-align: center; color: var(--text-faint); }
-.dep-gap { width: 0.3em; }
 
 /* ============================================================
    Reminder line — painted by lib/reminder-line.js. A track from now
-   to the deadline, one neutral dot per reminder (amber means boarding), the deadline as a red
+   to the deadline, one neutral dot per reminder (amber means due soon), the deadline as a red
    tick at the right end. Dots slide when the mode changes.
    ============================================================ */
 .rline { padding: var(--space-2) 6px 0; }

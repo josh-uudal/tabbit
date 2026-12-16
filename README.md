@@ -57,7 +57,8 @@ keep my tabs organized based on their category.
   from a saved link.
 - **Deadlines & adaptive reminders.** Choose how many fire (0–10) and the mode
   that decides *when* they land: **Procrastinator** (late), **Consistency**
-  (even), or **Quick** (early). They fire even while everything is closed.
+  (even), or **Quick** (early). They fire even while everything is closed. Pick
+  the deadline from a calendar with one-click times, or type it.
 - **Board view.** Several groups side by side as columns you drag into any
   order. Fold one to a **spine** to park it without spending width; it keeps its
   place, paints its progress up its own height, and still takes dropped tabs.
@@ -66,7 +67,8 @@ keep my tabs organized based on their category.
   with its preview, note, and actions.
 - **Side panel** *(Chrome, Brave)*. Keep Tabbit open beside the page: every
   group as rows of tab icons or as a compact tree, with search. Drag a tab or a
-  group onto *Done*, *Archive* or *Delete*. Turn it on under
+  group onto *Done*, *Archive* or *Delete*. Groups sort themselves by deadline,
+  or choose *Manual* and put them in your own order. Turn it on under
   *Settings → Toolbar button*, or right-click the Tabbit icon → *Open side
   panel*.
 - **The same actions everywhere.** Every group has a **⋯** menu (popup, side
@@ -75,6 +77,7 @@ keep my tabs organized based on their category.
 - **Follow navigation** *(opt-in, per group)*. Keep browsing a tab you reopened
   and the saved link moves with you, down to the point on the page where you
   stopped. Same site only, with a one-click **Revert**.
+- **Dark and light themes.** Dark by default; switch under *Settings → Theme*.
 
 Plus: color coding and tags · two popup layouts at three densities · preview
 thumbnails · recurring groups that untick themselves each cycle · duplicate
@@ -134,6 +137,8 @@ no build step, so what you read is what runs.
 | `alarms` | Schedule the reminders you set |
 | `notifications` | Show those reminders when they fire |
 | `scripting` | Record how far down a page you scrolled, so *Follow navigation* can reopen a tab where you left off |
+| `sidePanel` | Show Tabbit in the browser's side panel |
+| `contextMenus` | Add *Open side panel* to the Tabbit icon's right-click menu |
 | `<all_urls>` | Screenshot the visible tab for preview thumbnails; Chrome requires access to every site to capture any site |
 
 - **About that install prompt.** "Read and change all your data on all websites"

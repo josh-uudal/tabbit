@@ -9,6 +9,17 @@
   <style>
     body { margin: 0; background: #0D0D0D; }
     #surface { width: 560px; }
+    /* Website previews reflow inside their frames at the app's native type size. */
+    html.demo, html.demo body, html.demo #surface { max-width: 100%; }
+    @media (max-width: 480px) {
+      .demo .view-wrap { display: none; }
+      .demo .board-head, .demo .dep-row-head {
+        grid-template-columns: 68px minmax(0, 1fr) 36px;
+        padding-inline: 4px; column-gap: 4px;
+      }
+      .demo .field-row { flex-wrap: wrap; }
+      .demo .swatches { flex-wrap: wrap; }
+    }
     #status {
       position: fixed; right: 0; top: 0; z-index: 999;
       font: 11px ui-monospace, monospace; color: #4ECB8D;
@@ -27,6 +38,8 @@
      * ones that ship — only `chrome.*` is faked (see mock-chrome.js).
      *
      * ?surface=popup|panel|modal|options   which page to mount (default popup)
+     * ?theme=light           the light theme (default dark)
+     * ?audit=1               measure contrast while the page is used (contrast.js)
      * ?groupId=…             forwarded to the detail page
      */
     import { installMockChrome, fakeTabs } from "./mock-chrome.js";
@@ -102,9 +115,10 @@
       }));
     }
     const stress = params.get("seed") === "stress";
-    // ?seed=demo shows made-up content for the features page mockup, without the status badge.
+    // ?seed=demo shows made-up content for the website's live demos, without the status badge.
     const demo = params.get("seed") === "demo";
     if (demo) {
+      document.documentElement.classList.add("demo");
       status.hidden = true;
       // Embedded in a page, a surface's focus() would scroll that page to the frame.
       const focus = HTMLElement.prototype.focus;
@@ -118,7 +132,7 @@
 
     const chrome = installMockChrome({
       groups: structuredClone(seedGroups),
-      settings: { defaultMode: "consistency", defaultReminderCount: 3, popupLayout: params.get("layout") === "switcher" ? "switcher" : "list", modalTabStyle: demo ? "timetable" : "thumb" },
+      settings: { defaultMode: "consistency", defaultReminderCount: 3, popupLayout: params.get("layout") === "switcher" ? "switcher" : "list", modalTabStyle: demo ? "timetable" : "thumb", theme: params.get("theme") ?? "dark" },
       // Five web pages, one local file and one chrome:// page: the pickers are
       // meant to offer the first six and drop the last, which only a seed
       // carrying all three kinds can show.
@@ -128,6 +142,9 @@
         { title: "Settings", url: "chrome://settings/", favIconUrl: "" },
       ],
     });
+
+    // The pages load this from their head, before anything paints.
+    document.head.appendChild(Object.assign(document.createElement("script"), { src: "../lib/theme.js" }));
 
     // Pull in the shipped markup rather than a copy of it, so the harness can
     // never drift from the page it claims to be testing. Only the stylesheet
@@ -167,6 +184,8 @@
     globalThis.__harness = { chrome, which, seed: seedGroups };
     status.textContent = `ready · ${which}`;
     document.title = `harness ready · ${which}`;
+
+    if (params.get("audit")) (await import("./contrast.js")).watchContrast();
 
     // ?run=1 runs the flow file for this surface and reports into the page, so
     // a run is one navigation rather than a script pasted into a console.

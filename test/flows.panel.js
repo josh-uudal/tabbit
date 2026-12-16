@@ -86,13 +86,17 @@ export async function run(chrome) {
   // --- A1 icon rows ------------------------------------------------------------------
   const bigTabs = Array.from({ length: 40 }, (_, i) => tab(`b${i}`, `https://site${i % 7}.org/p${i}`, `Page ${i}`, i < 3));
   await setGroups([...groups().filter((g) => g.id !== "g-new"), group("g-big", "Big group", bigTabs, { deadline: Date.now() + 7200000 })]);
-  T("sections in order", [...document.querySelectorAll(".pn-sec-title")].map((h) => h.textContent), ["Departures", "Collections"]);
-  T("one icon per tab for a short group", rowOf("g-alpha").querySelectorAll(".pn-icon").length, 2);
+  T("sections in order", [...document.querySelectorAll(".pn-sec-title")].map((h) => h.textContent), ["Deadlines", "Collections"]);
+  const doneFold = (id) => document.querySelector(`.pn-done[data-group-id="${id}"]`);
+  T("done starts folded in icons", [rowOf("g-alpha").querySelectorAll(".pn-icon").length,
+    doneFold("g-alpha").textContent, doneFold("g-alpha").getAttribute("aria-expanded")], [1, "Done (1)", "false"]);
+  doneFold("g-alpha").click();
+  T("expanding one group leaves the others folded", doneFold("g-big").getAttribute("aria-expanded"), "false");
   T("done tab is faded", rowOf("g-alpha").querySelector('[data-tab-id="t2"]').classList.contains("is-done"), true);
   T("next tab is ringed", rowOf("g-alpha").querySelector('[data-tab-id="t1"]').classList.contains("is-next"), true);
   T("icons are named by title and site", rowOf("g-alpha").querySelector(".pn-icon").getAttribute("aria-label"), "Chapter one, example.com");
-  T("the clock is painted from the deadline", rowOf("g-alpha").querySelector(".pn-clock").dataset.depAs, "tiles");
-  T("a collection gets a visit clock", rowOf("g-beta").querySelector(".pn-clock").dataset.visitAs, "tiles");
+  T("the clock is painted from the deadline", rowOf("g-alpha").querySelector(".pn-clock").dataset.depAs, "clock");
+  T("a collection gets a visit clock", rowOf("g-beta").querySelector(".pn-clock").dataset.visitAs, "clock");
   T("count reads done/total", rowOf("g-alpha").querySelector(".pn-count").textContent, "1/2");
 
   // --- hover details line ---------------------------------------------------------
@@ -112,9 +116,10 @@ export async function run(chrome) {
     [...document.querySelectorAll("#groups .pn-icon, #groups .pt-title")].filter((el) => el.title).length, 0);
   over(rowOf("g-alpha").querySelector('[data-tab-id="t2"]'));
   T("a done tab says so", hoverText().includes("Done"), true);
+  doneFold("g-alpha").click();
   over(rowOf("g-alpha").querySelector(".pn-name"));
   T("hovering a group's name shows the group", hoverHead(), ["Reading list", "1/2 done"]);
-  T("and when it departs", /· Departs in /.test(hoverText()[1]), true);
+  T("and when it's due", /· Due in /.test(hoverText()[1]), true);
   over(rowOf("g-alpha").querySelector(".pn-icons"));
   T("the gap between icons keeps what's shown", hoverHead(), ["Reading list", "1/2 done"]);
   const long = "A very long page title ".repeat(12);
@@ -138,7 +143,7 @@ export async function run(chrome) {
   T("a long group stops at two rows", rowsOfIcons(rowOf("g-big")), 2);
   T("the overflow button says how many more",
     rowOf("g-big").querySelector(".pn-more").textContent.trim(),
-    `+${40 - rowOf("g-big").querySelectorAll(".pn-icons > .pn-icon").length}`);
+    `+${37 - rowOf("g-big").querySelectorAll(".pn-icons > .pn-icon").length}`);
   const wideRow = perRow(rowOf("g-big"));
   $("surface").style.width = "220px";
   await until(() => perRow(rowOf("g-big")) < wideRow && rowsOfIcons(rowOf("g-big")) === 2);
@@ -252,8 +257,12 @@ export async function run(chrome) {
   T("groups start closed", tabRows().length, 0);
   tg("g-alpha").querySelector(".pt-toggle").click();
   await wait(250);
-  T("opening a group lists its tabs", tabRows().length, 2);
+  T("opening a tree group lists unfinished tabs", tabRows().length, 1);
+  doneFold("g-alpha").click();
+  T("the tree can reveal completed tabs", tabRows().length, 2);
   T("and remembers it", chrome._local.settings.panelOpenIds, ["g-alpha"]);
+  const trunk = (row) => getComputedStyle(row, "::after").content !== "none";
+  T("the tree line runs on past every tab but the last", [...tabRows()].map(trunk), [true, false]);
   T("its line says it's open", tg("g-alpha").querySelector(".pt-toggle").getAttribute("aria-expanded"), "true");
   const doneTitle = document.querySelector('.pt-tab[data-tab-id="t2"] .pt-title');
   T("a done tab is struck through", getComputedStyle(doneTitle).textDecorationLine, "line-through");
@@ -261,7 +270,7 @@ export async function run(chrome) {
 
   tg("g-big").querySelector(".pt-toggle").click();
   await wait(250);
-  const bigCount = groups().find((g) => g.id === "g-big").tabs.length;
+  const bigCount = groups().find((g) => g.id === "g-big").tabs.filter((t) => !t.done).length;
   const bigRows = () => document.querySelectorAll('.pt-tab[data-group-id="g-big"]');
   T("a long group shows six, then more", [bigRows().length, document.querySelector('.pt-more[data-group-id="g-big"]')?.textContent],
     [6, `+ ${bigCount - 6} more`]);
@@ -299,6 +308,10 @@ export async function run(chrome) {
     search.dispatchEvent(new Event("input", { bubbles: true }));
     await wait(80);
   };
+  await type("page 0");
+  T("search includes folded done tabs", !!rowOf("g-big").querySelector('[data-tab-id="b0"]'), true);
+  await type("");
+  T("clearing search restores the fold", doneFold("g-big").getAttribute("aria-expanded"), "false");
   await type("page 3");
   T("search keeps matching groups only", [...document.querySelectorAll(".pn-group")].map((r) => r.dataset.groupId), ["g-big"]);
   T("and only the matching tabs", rowOf("g-big").querySelectorAll(".pn-icon").length, 10); // Page 3, 30–38 (39 was removed above)
@@ -582,6 +595,66 @@ export async function run(chrome) {
   T("a tree tab drags as a tab", zoneEl("archive").hidden, true);
   end(treeTabEl, dtTree);
   document.querySelector('[data-panel-layout="icons"]').click(); await wait(250);
+
+  // A group the background sweep archives while the panel is open is announced.
+  if (!$("p-toast").hidden) $("p-toast").querySelector(".toast-close").click();
+  await wait(300);
+  const beforeSweep = structuredClone(groups());
+  await setGroups(groups().map((g) => g.id === "g-alpha" ? { ...g, archived: true, archivedAt: Date.now(), archiveUnseen: true } : g));
+  await wait(300);
+  T("an auto-archived group is announced", toastMsg(), `Finished, so archived: "${alpha().name}"`);
+  $("p-toast").querySelector(".toast-action").click(); await wait(400);
+  T("Restore brings it back for good", [alpha().archived, alpha().archiveUnseen, alpha().restoredAt > 0], [false, false, true]);
+  // One that lands while another message is up waits for it, then shows once.
+  await setGroups([...beforeSweep, group("g-gone", "Gone", [])]);
+  await wait(300);
+  if (!$("p-toast").hidden) $("p-toast").querySelector(".toast-close").click();
+  document.querySelector('.pn-group[data-group-id="g-gone"] .pn-menu-btn').click();
+  [...document.querySelectorAll(".gm-menu .menu-item")].find((b) => b.textContent.includes("Delete")).click();
+  await wait(400);
+  await setGroups(groups().map((g) => g.id === "g-alpha" ? { ...g, archived: true, archivedAt: Date.now(), archiveUnseen: true } : g));
+  await wait(400);
+  T("the archive notice doesn't replace an Undo", toastMsg(), 'Deleted "Gone"');
+  $("p-toast").querySelector(".toast-close").click(); await wait(300);
+  T("and shows once that closes", [$("p-toast").hidden, toastMsg()], [false, `Finished, so archived: "${alpha().name}"`]);
+  await setGroups(groups().map((g) => g.id === "g-beta" ? { ...g, lastOpenedAt: 1 } : g)); // a change while it's up
+  await wait(400);
+  $("p-toast").querySelector(".toast-close").click(); await wait(500);
+  T("and dismissing it is final", [$("p-toast").hidden, alpha().archiveUnseen], [true, false]);
+  await setGroups(beforeSweep);
+
+  const order = $("panel-sort");
+  const chooseOrder = async (value) => {
+    order.value = value;
+    order.dispatchEvent(new Event("change"));
+    await wait(300);
+  };
+  const ids = () => [...document.querySelectorAll("#groups :is(.pn-group, .pt-group):not(.is-archived)")].map((el) => el.dataset.groupId);
+  const autoIds = ids();
+  T("automatic by default", order.value, "automatic");
+  await chooseOrder("manual");
+  T("manual starts from the visible order", ids(), autoIds);
+  const grip = () => document.querySelector(".pn-grip");
+  const data = new DataTransfer();
+  start(grip(), data);
+  const target = rowOf(autoIds[1]);
+  for (const type of ["dragover", "drop"]) target.dispatchEvent(new DragEvent(type, {
+    bubbles: true, cancelable: true, dataTransfer: data, clientY: target.getBoundingClientRect().bottom - 1,
+  }));
+  await wait(300);
+  const swapped = [autoIds[1], autoIds[0], ...autoIds.slice(2)];
+  T("dragging a grip changes only the panel order", [ids(), groups().map(g => g.id)], [swapped, beforeSweep.map(g => g.id)]);
+  await chooseOrder("automatic");
+  T("automatic restores sorting", [ids(), grip()], [autoIds, null]);
+  await chooseOrder("manual");
+  document.querySelector('[data-panel-layout="tree"]').click(); await wait(300);
+  T("tree remembers manual order after switching back", ids(), swapped);
+  grip().focus();
+  grip().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  await wait(300);
+  T("keyboard reorder persists and keeps focus", [ids(), chrome._local.settings.panelOrder, document.activeElement.closest("[data-group-id]")?.dataset.groupId],
+    [autoIds, autoIds, swapped[0]]);
+  await chooseOrder("automatic");
 
   // Handing the toolbar button back to the popup closes the open panel, which
   // the button can no longer toggle.

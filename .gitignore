@@ -1,5 +1,4 @@
-# Local agent/editor state
-.claude/
+# Editor state
 .vscode/
 .idea/
 
@@ -11,16 +10,3 @@
 Thumbs.db
 desktop.ini
 .DS_Store
-
-# Design-tool state (impeccable, superpowers)
-.impeccable/
-
-# Brainstorm mockups (local only)
-.superpowers/
-
-# Kept on this computer, not in the public repo
-docs/mockups/.impeccable/
-docs/superpowers/plans/
-docs/mockups/linear.html
-docs/mockups/popup-raycast.html
-DESIGN.md

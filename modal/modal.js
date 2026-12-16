@@ -24,12 +24,13 @@ import {
 import { openTrackedTabs } from "../lib/tracking.js";
 import {
   groupMenuItems, ACTION_ICONS, setGroupArchived, revertArchive,
-  deleteGroupWithSnapshot, restoreDeletedGroup, releaseDeletedGroup,
+  deleteGroupWithSnapshot, restoreDeletedGroup, releaseDeletedGroup, autoArchiveNotice,
 } from "../lib/group-actions.js";
 import { renderMenuItems, menuKeydown } from "../lib/group-menu.js";
 import { computeReminderTimes } from "../lib/reminders.js";
 import { paintReminderLine } from "../lib/reminder-line.js";
-import { formatDate, relativeTime, hostOf, escapeHtml, safeHref } from "../lib/format.js";
+import { attachDatePicker } from "../lib/date-picker.js";
+import { formatDate, relativeTime, hostOf, escapeHtml, safeHref, toLocalDatetimeInput } from "../lib/format.js";
 import { paintDeparture, paintVisit, refreshDepartures, compareDepartures, departureTime } from "../lib/departures.js";
 import { resumeTab, pickRandom, leftOffAt, collectionStatus, rediscoverPicks, rediscoverLine } from "../lib/collections.js";
 
@@ -56,8 +57,6 @@ let tickGroup = null;
 let settings = { ...DEFAULT_SETTINGS };
 /** Whether the sidebar's archived block is expanded. Cosmetic, so localStorage. */
 let sidebarArchivedOpen = localStorage.getItem("tabbit-side-archived") === "1";
-/** Clocks painted before this moment (performance.now) flip in; see intro(). */
-let introUntil = 0;
 /** Where a tab's "left off at" came from, for its tooltip. */
 const LEFT_OFF_SOURCE = {
   title: "from the page title",
@@ -86,9 +85,6 @@ async function init() {
   // A neutral placeholder until the first render decides between board and
   // group — the page may well open straight onto the board.
   document.title = "Tabbit";
-  // Long enough to cover the first render's async rail and board, short
-  // enough that nothing painted by a later click flips.
-  introUntil = performance.now() + 1500;
   settings = await getSettings();
   toggleSidebar(localStorage.getItem("tabbit-sidebar") !== "0");
   setDrawerPinned(drawerPinned);
@@ -96,16 +92,22 @@ async function init() {
   await render({ seedEdits: true });
   // Re-tick every countdown on the page — header, rail, board — once a second.
   setInterval(() => refreshDepartures(), 1000);
+  await announceAutoArchived();
 }
 
 /**
- * Paint options for a clock: spin it into place while the page is still on
- * its first load, paint it plainly ever after. Re-renders and the ticker
- * should swap numbers quietly; only opening the page earns the flip.
- * @returns {{flip: boolean}} Options for paintDeparture.
+ * Say which groups were archived in the background since the user last looked.
+ * @returns {Promise<void>}
  */
-function intro() {
-  return { flip: performance.now() < introUntil };
+async function announceAutoArchived() {
+  const notice = await autoArchiveNotice();
+  if (!notice) return;
+  showToast(notice.message, {
+    actionLabel: "Restore",
+    onAction: async () => { await notice.restore(); await render(); },
+    onExpire: () => { if (!leaving) notice.seen(); },
+    duration: 10000,
+  });
 }
 
 /** Past this many tabs, segments get too thin to read; the bar goes continuous. */
@@ -168,6 +170,7 @@ function wireStaticControls() {
     .addEventListener("click", () => (isBoard() ? cycleBoardRowStyle() : cycleTabStyle()));
   document.getElementById("m-board-fold").addEventListener("click", toggleFoldAll);
 
+  attachDatePicker(document.getElementById("m-deadline"));
   wireRename();
   wirePopovers();
   wirePalette();
@@ -178,7 +181,7 @@ function wireStaticControls() {
   document.getElementById("m-follow").addEventListener("change", (e) => setFollow(e.target.checked));
   // Closing the page accepts whatever a toast's Undo was holding back (a
   // deleted group's previews are let go then), as the popup does.
-  window.addEventListener("pagehide", flushToastExpire);
+  window.addEventListener("pagehide", () => { leaving = true; flushToastExpire(); });
   document.getElementById("m-drawer-close").addEventListener("click", closeDrawer);
   document.getElementById("m-drawer-pin").addEventListener("click", () => setDrawerPinned());
   // Re-evaluate on resize: the pin fits or it doesn't, and that can change.
@@ -322,10 +325,10 @@ function wireStaticControls() {
 
 /** Tooltip for each tab-list density. */
 const STYLE_LABELS = {
-  timetable: "Tab list: timetable — click for thumbnails",
+  timetable: "Tab list: table — click for thumbnails",
   thumb: "Tab list: thumbnails — click for compact",
   compact: "Tab list: compact — click for minimal",
-  minimal: "Tab list: minimal — click for timetable",
+  minimal: "Tab list: minimal — click for table",
 };
 
 /** Tooltip for each board row density. */
@@ -905,17 +908,17 @@ function boardPanel(g) {
   // groups, and when each one leaves is the comparison that matters.
   const dep = document.createElement("div");
   dep.className = "board-panel-dep";
-  const tiles = document.createElement("div");
+  const clock = document.createElement("div");
   const flap = document.createElement("span");
   // A collection's column shows its last visit, as the rail and header do.
   if (g.deadline == null) {
-    paintVisit(tiles, g.lastOpenedAt ?? null, "tiles", intro());
+    paintVisit(clock, g.lastOpenedAt ?? null, "clock");
     paintVisit(flap, g.lastOpenedAt ?? null, "flap");
   } else {
-    paintDeparture(tiles, g, "tiles", intro());
+    paintDeparture(clock, g, "clock");
     paintDeparture(flap, g, "flap");
   }
-  dep.append(tiles, flap);
+  dep.append(clock, flap);
   const segs = progressSegments(g);
   segs.style.setProperty("--seg-color", GROUP_COLOR_HEX[g.color]);
   dep.appendChild(segs);
@@ -1616,7 +1619,7 @@ async function renderSidebar() {
     return;
   }
   if (departures.length) {
-    list.appendChild(sideSection("Departures"));
+    list.appendChild(sideSection("Deadlines"));
     departures.forEach((g) => list.appendChild(sidebarItem(g, { due: true })));
   }
   if (collections.length) {
@@ -1674,8 +1677,8 @@ function sidebarItem(g, { archived = false, due = false, visit = false } = {}) {
 
   const dueEl = document.createElement("span");
   dueEl.className = "side-due";
-  if (due) paintDeparture(dueEl, g, "short", intro());
-  else if (visit) paintVisit(dueEl, g.lastOpenedAt ?? null, "short", intro());
+  if (due) paintDeparture(dueEl, g, "short");
+  else if (visit) paintVisit(dueEl, g.lastOpenedAt ?? null, "short");
   const lead = due || visit ? [dueEl] : [];
 
   const dot = document.createElement("span");
@@ -2269,7 +2272,7 @@ async function render({ seedEdits = false } = {}) {
   const total = group.tabs.length;
   const collection = group.deadline == null;
   const flap = document.getElementById("m-dep-flap");
-  const tiles = document.getElementById("m-dep-tiles");
+  const clock = document.getElementById("m-dep-clock");
   tickGroup = group;
   if (collection) {
     const kind = group.followNavigation ? "follows navigation" : "bookmarks";
@@ -2278,14 +2281,14 @@ async function render({ seedEdits = false } = {}) {
       `${total} ${total === 1 ? "tab" : "tabs"} · ${kind}`;
     document.getElementById("m-progress").replaceChildren();
     paintVisit(flap, group.lastOpenedAt ?? null, "flap");
-    paintVisit(tiles, group.lastOpenedAt ?? null, "tiles", intro());
+    paintVisit(clock, group.lastOpenedAt ?? null, "clock");
     paintVisit(document.getElementById("m-dep-label"), group.lastOpenedAt ?? null, "spoken");
   } else {
     document.getElementById("m-progress-label").textContent = "Progress";
     document.getElementById("m-progress-text").textContent = `${doneCount} / ${total} done`;
     document.getElementById("m-progress").replaceChildren(progressSegments(group));
     paintDeparture(flap, group, "flap");
-    paintDeparture(tiles, group, "tiles", intro());
+    paintDeparture(clock, group, "clock");
     // Clear any visit marks, or the ticker would repaint a last-visit over it.
     const label = document.getElementById("m-dep-label");
     delete label.dataset.visitAs;
@@ -4162,18 +4165,6 @@ function setFavicon(colorKey) {
 }
 
 /**
- * Convert an epoch ms (or null) to a `<input type="datetime-local">` value.
- * @param {number|null} ms Epoch ms.
- * @returns {string} The input value, or "".
- */
-function toLocalDatetimeInput(ms) {
-  if (!ms) return "";
-  const d = new Date(ms);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-/**
  * Briefly swap a button's label, then restore it.
  * @param {string} id Button element id.
  * @param {string} text Temporary label.
@@ -4205,6 +4196,8 @@ function flashButton(id, text) {
 let toastTimer = null;
 /** Side-effect to commit when the current toast expires without being undone. */
 let toastExpire = null;
+/** Whether the page is closing. A notice cut short that way hasn't been read, so it shows again. */
+let leaving = false;
 
 /**
  * Run and clear any pending toast side-effect (the "commit" of a soft action).
@@ -4232,6 +4225,7 @@ function showToast(message, { actionLabel, onAction, onExpire = null, duration =
   const msg = document.createElement("span");
   msg.className = "toast-msg";
   msg.textContent = message;
+  msg.title = message; // a long group name gets cut off
   el.appendChild(msg);
   if (actionLabel && onAction) {
     const btn = document.createElement("button");

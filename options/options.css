@@ -9,7 +9,7 @@ html, body {
 }
 
 .opt {
-  max-width: 560px;
+  max-width: 640px;
   margin: 0 auto;
   padding: var(--space-6) var(--space-5) var(--space-8, 32px);
 }
@@ -82,7 +82,7 @@ html, body {
   background: var(--bg-hover); border: 0.5px solid var(--border-strong);
   border-radius: var(--radius-md); padding: 10px 14px;
   font-size: var(--text-sm); color: var(--text-primary);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px var(--shadow);
 }
 .opt-toast[hidden] { display: none; }
 
@@ -93,6 +93,16 @@ html, body {
   font: inherit; font-size: var(--text-sm); color: var(--text-secondary); white-space: nowrap;
 }
 .opt-seg-btn + .opt-seg-btn { border-left: 1px solid var(--border-strong); }
+
+@media (max-width: 580px) {
+  .opt-row:has([data-toolbar], .opt-actions, .opt-btn) {
+    flex-direction: column; align-items: flex-start; gap: var(--space-3);
+  }
+  .opt-seg:has([data-toolbar]) { width: 100%; }
+  .opt-seg-btn { flex: 1; white-space: normal; min-height: 32px; }
+  .opt-actions { flex-wrap: wrap; }
+}
 .opt-seg-btn:hover { color: var(--text-primary); }
 .opt-seg-btn[aria-checked="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .opt-seg-btn:focus-visible { outline: 2px solid var(--text-primary); outline-offset: -2px; }
+.opt-seg-btn[aria-checked="true"]:focus-visible { outline-color: var(--on-accent); }

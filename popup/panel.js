@@ -20,6 +20,7 @@ import { ACTION_ICONS } from "../lib/group-actions.js";
  * What the panel may do, wired by popup.js to its own actions.
  * @typedef {object} PanelContext
  * @property {import("../lib/models.js").Settings} settings The current settings.
+ * @property {object[]} active All active groups before tag and search filtering.
  * @property {(group: object, tab: object) => Promise<void>} openTab Reopen a saved tab.
  * @property {(groupId: string) => Promise<void>} openGroup Open a group's page.
  * @property {(group: object) => Promise<void>} addCurrentTab Add the page you're on.
@@ -62,6 +63,8 @@ let lastArchived = [];
 let archivedOpen = readArchivedOpen();
 /** Tree groups whose "+ N more" was clicked. Not saved: it's this sitting only. */
 const treeShowAll = new Set();
+/** Expanded Done sections last only while this panel is open. */
+const doneOpen = new Set();
 /** Tabs a tree group lists before "+ N more". */
 const TREE_FIRST = 6;
 /** What's typed in the search box, kept across redraws. */
@@ -256,7 +259,9 @@ function showHover(hit) {
     return s;
   };
   if (!hit) {
-    box.append(span("ph-hint", "Hover for details · drag a tab or group to act on it"));
+    box.append(span("ph-hint", lastCtx?.settings.panelSort === "manual"
+      ? "Drag a handle to reorder · or use ↑ and ↓"
+      : "Hover for details · drag a tab or group to act on it"));
     return;
   }
   // Two lines, as in the popup's detailed rows: the name, then where and when.
@@ -334,12 +339,15 @@ function restoreFocus(key) {
  * @returns {void}
  */
 function draw(all, ctx, archived) {
+  if (movingId) clearMove();
   lastCtx = ctx;
   lastShown = all;
   lastArchived = archived;
   originals = new Map([...all, ...archived].map((g) => [g.id, g]));
   wireLayoutToggle();
   wireSearch();
+  const manual = ctx.settings.panelSort === "manual";
+  document.getElementById("panel-sort").value = manual ? "manual" : "automatic";
   const shown = filterGroups(all, query);
   const tree = ctx.settings.panelLayout === "tree";
   document.querySelectorAll("[data-panel-layout]").forEach((b) => {
@@ -354,16 +362,7 @@ function draw(all, ctx, archived) {
   wrap.innerHTML = "";
   drawn = new Map([...shown, ...listedArchive].map((g) => [g.id, g]));
 
-  const departures = shown.filter((g) => g.deadline != null).sort((a, b) => compareDepartures(a, b));
-  const collections = shown.filter((g) => g.deadline == null);
-  if (departures.length) {
-    wrap.appendChild(sectionHead("Departures", departures.length));
-    departures.forEach((g) => wrap.appendChild(iconRow(g, ctx)));
-  }
-  if (collections.length) {
-    wrap.appendChild(sectionHead("Collections", collections.length));
-    collections.forEach((g) => wrap.appendChild(iconRow(g, ctx)));
-  }
+  appendSections(wrap, shown, ctx, (groups) => groups.forEach((g) => wrap.appendChild(iconRow(g, ctx))));
   if (listedArchive.length) {
     wrap.appendChild(archivedHead(listedArchive.length, ctx));
     if (archivedOpen) listedArchive.forEach((g) => wrap.appendChild(iconRow(g, ctx)));
@@ -372,6 +371,126 @@ function draw(all, ctx, archived) {
 
   layoutAll();
   watchWidth(wrap);
+}
+
+function automaticSections(groups) {
+  return [
+    ["Deadlines", groups.filter((g) => g.deadline != null).sort((a, b) => compareDepartures(a, b))],
+    ["Collections", groups.filter((g) => g.deadline == null)],
+  ];
+}
+
+/** Seed from today's automatic order. Keep hidden groups when rearranging a filtered list. */
+function manualIds(ctx) {
+  const saved = Array.isArray(ctx.settings.panelOrder) ? ctx.settings.panelOrder : [];
+  if (!saved.length) return automaticSections(ctx.active).flatMap(([, groups]) => groups.map((g) => g.id));
+  const remaining = new Set([...ctx.active].sort((a, b) => a.createdAt - b.createdAt).map((g) => g.id));
+  const known = new Set([...remaining, ...lastArchived.map((g) => g.id)]);
+  const ids = saved.filter((id) => known.delete(id));
+  ids.forEach((id) => remaining.delete(id));
+  return [...ids, ...remaining];
+}
+
+function appendSections(wrap, shown, ctx, add) {
+  if (ctx.settings.panelSort === "manual") {
+    const byId = new Map(shown.map((g) => [g.id, g]));
+    if (shown.length) wrap.appendChild(sectionHead("Groups", shown.length));
+    add(manualIds(ctx).map((id) => byId.get(id)).filter(Boolean));
+    return;
+  }
+  for (const [label, groups] of automaticSections(shown)) {
+    if (!groups.length) continue;
+    wrap.appendChild(sectionHead(label, groups.length));
+    add(groups);
+  }
+}
+
+function changeOrder(patch) {
+  Object.assign(lastCtx.settings, patch);
+  renderPanel(lastShown, lastCtx);
+  lastCtx.saveSettings(patch);
+}
+
+function moveGroup(id, target, after) {
+  const ids = manualIds(lastCtx);
+  if (id === target || !ids.includes(id) || !ids.includes(target)) return;
+  ids.splice(ids.indexOf(id), 1);
+  ids.splice(ids.indexOf(target) + Number(after), 0, id);
+  changeOrder({ panelOrder: ids });
+}
+
+/** The handle reorders groups. Dragging a name still opens the action bar. */
+function addGrip(line, g, ctx) {
+  if (g.archived || ctx.settings.panelSort !== "manual") return;
+  const grip = document.createElement("button");
+  grip.type = "button";
+  grip.className = "pn-grip";
+  grip.draggable = true;
+  grip.title = "Drag to reorder or use the up and down arrows";
+  grip.setAttribute("aria-label", `Move ${g.name} up or down`);
+  grip.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown");
+  grip.innerHTML = '<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true"><path d="M1 2h3v3H1zm5 0h3v3H6zM1 7h3v3H1zm5 0h3v3H6zM1 12h3v3H1zm5 0h3v3H6z"/></svg>';
+  grip.addEventListener("keydown", (e) => {
+    if (!["ArrowUp", "ArrowDown"].includes(e.key)) return;
+    e.preventDefault();
+    const handles = [...document.querySelectorAll("#groups .pn-grip")];
+    const down = e.key === "ArrowDown";
+    const next = handles[handles.indexOf(grip) + (down ? 1 : -1)];
+    if (next) moveGroup(g.id, next.closest("[data-group-id]").dataset.groupId, down);
+  });
+  grip.addEventListener("dragstart", (e) => {
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", g.name);
+    movingId = g.id;
+    grip.classList.add("is-dragging");
+  });
+  grip.addEventListener("dragend", clearMove);
+  line.prepend(grip);
+}
+
+let movingId = null;
+let marker = null;
+function clearMove() {
+  marker?.removeAttribute("data-insert");
+  marker = null;
+  movingId = null;
+  document.querySelector(".pn-grip.is-dragging")?.classList.remove("is-dragging");
+}
+
+function wireOrder() {
+  document.getElementById("panel-sort").addEventListener("change", (e) => {
+    const panelSort = e.target.value;
+    changeOrder(panelSort === "manual" ? { panelSort, panelOrder: manualIds(lastCtx) } : { panelSort });
+  });
+  const wrap = document.getElementById("groups");
+  wrap.addEventListener("dragover", (e) => {
+    if (!movingId) return;
+    marker?.removeAttribute("data-insert");
+    marker = null;
+    const row = e.target.closest(".pn-group") || e.target.closest(".pt-group, .pt-tab, .pt-more, .pn-done, .pt-empty");
+    if (!row || row.dataset.groupId === movingId || !originals.has(row.dataset.groupId) ||
+        originals.get(row.dataset.groupId).archived) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const box = row.getBoundingClientRect();
+    const after = !row.matches(".pn-group, .pt-group") || e.clientY > box.top + box.height / 2;
+    marker = row;
+    if (after) {
+      while (marker.nextElementSibling?.dataset.groupId === row.dataset.groupId) marker = marker.nextElementSibling;
+    }
+    marker.dataset.insert = after ? "after" : "before";
+  });
+  wrap.addEventListener("dragleave", (e) => {
+    if (!wrap.contains(e.relatedTarget)) marker?.removeAttribute("data-insert");
+  });
+  wrap.addEventListener("drop", (e) => {
+    if (!movingId || !marker?.dataset.insert) return;
+    e.preventDefault();
+    const { groupId, insert } = marker.dataset;
+    const id = movingId;
+    clearMove();
+    moveGroup(id, groupId, insert === "after");
+  });
 }
 
 /**
@@ -527,11 +646,13 @@ function iconRow(g, ctx) {
   count.textContent = g.deadline != null ? `${done}/${g.tabs.length}` : String(g.tabs.length);
 
   line.append(name, count, addButton(g, ctx, row), menuButton(g, ctx), clockOf(g));
+  addGrip(line, g, ctx);
 
   const icons = document.createElement("div");
   icons.className = "pn-icons";
 
   row.append(line, icons);
+  row.append(...doneSection(g, ctx, false));
   return row;
 }
 
@@ -549,10 +670,10 @@ function clockOf(g) {
   const status = document.createElement("span");
   status.className = "pn-status";
   if (g.deadline != null) {
-    paintDeparture(clock, g, "tiles");
+    paintDeparture(clock, g, "clock");
     paintDeparture(status, g, "flap");
   } else {
-    paintVisit(clock, g.lastOpenedAt ?? null, "tiles");
+    paintVisit(clock, g.lastOpenedAt ?? null, "clock");
     paintVisit(status, g.lastOpenedAt ?? null, "flap");
   }
   time.append(clock, status);
@@ -674,10 +795,11 @@ function layoutAll() {
 function layoutIcons(row, g, ctx) {
   const box = row.querySelector(".pn-icons");
   const perRow = iconsPerRow(box.clientWidth, ICON, GAP);
-  const { visible, hidden } = iconOverflow(g.tabs.length, perRow, MAX_ROWS, MORE_SLOTS);
+  const tabs = listedTabs(g);
+  const { visible, hidden } = iconOverflow(tabs.length, perRow, MAX_ROWS, MORE_SLOTS);
   const next = nextUndoneTab(own(g)); // the real group's: a search's copy would pick a later tab
-  box.replaceChildren(...g.tabs.slice(0, visible).map((t) => tabIcon(g, t, t.id === next?.id, ctx)));
-  box.hidden = g.tabs.length === 0;
+  box.replaceChildren(...tabs.slice(0, visible).map((t) => tabIcon(g, t, t.id === next?.id, ctx)));
+  box.hidden = tabs.length === 0;
   if (hidden > 0) {
     const more = document.createElement("button");
     more.type = "button";
@@ -739,7 +861,7 @@ function openDrop(groupId, { focus = true } = {}) {
   drop.setAttribute("role", "group");
   drop.setAttribute("aria-label", `More tabs in ${g.name}`);
   const next = nextUndoneTab(own(g));
-  const rest = g.tabs.slice(Number(more.dataset.visible));
+  const rest = listedTabs(g).slice(Number(more.dataset.visible));
   drop.append(...rest.map((t) => tabIcon(g, t, t.id === next?.id, lastCtx)));
   drop.addEventListener("keydown", onDropKey);
   // Sits directly under the icon rows, as wide as they are.
@@ -815,6 +937,7 @@ let toggleWired = false;
 function wireLayoutToggle() {
   if (toggleWired) return;
   toggleWired = true;
+  wireOrder();
   document.querySelectorAll("[data-panel-layout]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const layout = btn.dataset.panelLayout;
@@ -845,14 +968,11 @@ function renderTree(shown, ctx, archived = []) {
   // toggles still work without touching what's saved as open.
   if (query) searchOpen ??= new Set(shown.map((g) => g.id));
   const open = query ? searchOpen : new Set(ctx.settings.panelOpenIds || []);
-  const departures = shown.filter((g) => g.deadline != null).sort((a, b) => compareDepartures(a, b));
-  const collections = shown.filter((g) => g.deadline == null);
   const add = (list) => list.forEach((g) => {
     wrap.appendChild(treeLine(g, open.has(g.id), ctx));
     if (open.has(g.id)) treeTabs(g, ctx).forEach((el) => wrap.appendChild(el));
   });
-  if (departures.length) { wrap.appendChild(sectionHead("Departures", departures.length)); add(departures); }
-  if (collections.length) { wrap.appendChild(sectionHead("Collections", collections.length)); add(collections); }
+  appendSections(wrap, shown, ctx, add);
   if (archived.length) {
     wrap.appendChild(archivedHead(archived.length, ctx));
     if (archivedOpen) add(archived);
@@ -932,7 +1052,37 @@ function treeLine(g, isOpen, ctx) {
   else paintVisit(clock, g.lastOpenedAt ?? null, "short");
 
   line.append(toggle, addButton(g, ctx, line), page, menuButton(g, ctx), clock);
+  addGrip(line, g, ctx);
   return line;
+}
+
+/** Search includes finished matches without changing the normal fold state. */
+function listedTabs(g) {
+  return query.trim() ? g.tabs : g.tabs.filter((t) => !t.done);
+}
+
+function doneSection(g, ctx, tree) {
+  if (query.trim()) return [];
+  const done = g.tabs.filter((t) => t.done);
+  if (!done.length) return [];
+  const open = doneOpen.has(g.id);
+  const fold = document.createElement("button");
+  fold.type = "button";
+  fold.className = "pn-done";
+  fold.dataset.groupId = g.id;
+  fold.textContent = `Done (${done.length})`;
+  fold.setAttribute("aria-expanded", String(open));
+  fold.setAttribute("aria-label", `Done (${done.length}) in ${g.name}`);
+  fold.addEventListener("click", () => {
+    if (open) doneOpen.delete(g.id); else doneOpen.add(g.id);
+    renderPanel(lastShown, ctx);
+  });
+  if (!open) return [fold];
+  if (tree) return [fold, ...done.map((t) => treeTab(g, t, false, ctx))];
+  const icons = document.createElement("div");
+  icons.className = "pn-icons";
+  icons.append(...done.map((t) => tabIcon(g, t, false, ctx)));
+  return [fold, icons];
 }
 
 /**
@@ -944,24 +1094,26 @@ function treeLine(g, isOpen, ctx) {
 function treeTabs(g, ctx) {
   const next = nextUndoneTab(own(g));
   const all = treeShowAll.has(g.id);
-  const listed = all ? g.tabs : g.tabs.slice(0, TREE_FIRST);
+  const tabs = listedTabs(g);
+  const listed = all ? tabs : tabs.slice(0, TREE_FIRST);
   const els = listed.map((t) => treeTab(g, t, t.id === next?.id, ctx));
-  if (!all && g.tabs.length > TREE_FIRST) {
+  if (!all && tabs.length > TREE_FIRST) {
     const more = document.createElement("button");
     more.type = "button";
     more.className = "pt-more";
     more.dataset.groupId = g.id;
-    more.textContent = `+ ${g.tabs.length - TREE_FIRST} more`;
+    more.textContent = `+ ${tabs.length - TREE_FIRST} more`;
     more.addEventListener("click", () => { treeShowAll.add(g.id); renderPanel(lastShown, ctx); });
     els.push(more);
   }
   if (!g.tabs.length) {
     const empty = document.createElement("div");
     empty.className = "pt-empty";
+    empty.dataset.groupId = g.id;
     empty.textContent = "No tabs yet";
     els.push(empty);
   }
-  return els;
+  return [...els, ...doneSection(g, ctx, true)];
 }
 
 /**
