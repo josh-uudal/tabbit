@@ -110,6 +110,9 @@ uses [Semantic Versioning](https://semver.org/).
   its name on the left and its time on the right. When you point at a group,
   its buttons no longer cover its text. The switcher shows each tab on one
   line, with the site on the right.
+- **Cleaner checkboxes.** They have a thinner border, a smoother tick and a
+  clearer outline when you use the keyboard. In high contrast mode they use
+  your system's own style.
 - **Easier to read.** One typeface everywhere, Atkinson Hyperlegible Next,
   which is designed for legibility. Text is larger and brighter, finished and
   archived items are no longer faded until you can't read them, and keyboard
