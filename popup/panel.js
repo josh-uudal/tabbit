@@ -202,8 +202,7 @@ function wireHover() {
  * @returns {Element|null}
  */
 function focusedInList() {
-  const el = document.activeElement;
-  return el && document.getElementById("groups")?.contains(el) ? el : null;
+  return document.querySelector("#groups :focus-visible");
 }
 
 /**

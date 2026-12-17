@@ -34,6 +34,7 @@
   --border:        #2A261F;
   --border-strong: #3A342A;
   --field-border: var(--text-faint);
+  --row-hover: var(--border-strong);   /* the side panel row under the pointer */
 
   /* --- Text --- faint is for decoration and placeholders only */
   --text-primary:   #F5F0E4;
@@ -114,7 +115,7 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --bg-base: #FAF7F0;  --bg-surface: #F1ECE0;  --bg-card: #FFFFFF;  --bg-hover: #E6DFCF;
-  --border: #DCD4C3;   --border-strong: #B5AB96;
+  --border: #DCD4C3;   --border-strong: #B5AB96;  --row-hover: var(--border);
   --text-primary: #1F1B14;  --text-secondary: #474135;  --text-tertiary: #5C5546;  --text-faint: #857D6B;
   --accent-text: #7A4F00;   --accent-line: #966400;
   --shadow: rgb(60 45 10 / 0.2);

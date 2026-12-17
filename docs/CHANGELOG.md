@@ -183,6 +183,11 @@ uses [Semantic Versioning](https://semver.org/).
 - The two cards on the settings page no longer sit edge to edge.
 - The group page and settings fit narrow windows, and the new group form keeps
   its Save button in view.
+- In the side panel's tree, the **+** that adds the current tab shows when you
+  point at a group or reach it with the keyboard.
+- In the light theme, the side panel row under your pointer is easy to read.
+- A tab you click in the side panel no longer stays highlighted after you move
+  the pointer away.
 
 ### Added
 - **Collections: groups without a deadline get their own clock.** Instead of

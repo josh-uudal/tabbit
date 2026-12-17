@@ -4,6 +4,8 @@
  * @module test/flows.panel
  */
 
+import { contrastRatio } from "./contrast.js";
+
 const $ = (id) => document.getElementById(id);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -419,6 +421,30 @@ export async function run(chrome) {
   const treeRow = () => document.querySelector('.pt-tab[data-tab-id="t1"]');
   T("a tree tab is marked opened, through the redraw", treeRow().classList.contains("is-opened"), true);
   T("it says Opened in place of its site", [getComputedStyle(treeRow().querySelector(".pt-opened")).display !== "none", getComputedStyle(treeRow().querySelector(".pt-next, .pt-host")).display], [true, "none"]);
+  // A click leaves focus behind, but only keyboard focus may hold a row's highlight and buttons.
+  await until(() => !document.querySelector("#groups :is(.is-opened, .is-fading)"));
+  const css = (el) => getComputedStyle(el);
+  const focusAs = (el, focusVisible) => { el.blur(); el.focus({ focusVisible }); };
+  const rowTitle = () => treeRow().querySelector(".pt-title");
+  const rowState = () => [css(treeRow()).boxShadow !== "none", css(treeRow().querySelector(".pt-acts")).opacity];
+  focusAs(rowTitle(), false);
+  T("a clicked tree tab doesn't stay highlighted", rowState(), [false, "0"]);
+  $("groups").dispatchEvent(new PointerEvent("pointerleave"));
+  T("nor does the details line keep describing it", !!document.querySelector("#panel-hover .ph-hint"), true);
+  const token = (name) => css(document.documentElement).getPropertyValue(name);
+  T("quiet text reads on a highlighted row", contrastRatio(token("--text-tertiary"), token("--row-hover")) >= 4.5, true);
+  const treeAdd = () => css(document.querySelector('.pt-group[data-group-id="g-alpha"] .pn-add'));
+  focusAs(toggleOf("g-alpha"), false);
+  T("a clicked tree group puts its + away", [treeAdd().opacity, treeAdd().width], ["0", "0px"]);
+  // Chromium matches :focus-visible only while the window itself has focus.
+  if (document.hasFocus()) {
+    focusAs(toggleOf("g-alpha"), true);
+    T("keyboard focus on a tree group shows its +", [treeAdd().opacity, treeAdd().width], ["1", "20px"]);
+    focusAs(rowTitle(), true);
+    T("keyboard focus highlights a tab and shows its buttons", rowState(), [true, "1"]);
+    rowTitle().blur();
+  } else lines.push("skip keyboard focus in the tree: click the page while it runs to test it");
+  toggleOf("g-alpha").blur();
   await chrome.tabs.remove(chrome._tabs.filter((t) => t.id >= 1000).map((t) => t.id));
   document.querySelector('[data-panel-layout="icons"]').click();
   await wait(250);
