@@ -82,14 +82,17 @@ body[data-surface="panel"] .view { padding-top: var(--space-1); }
 .pn-name:hover { text-decoration: underline; text-underline-offset: 2px; }
 .pn-count { flex: none; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-tertiary); }
 
-/* The + to add the page you're on: there on hover or focus, out of the way otherwise. */
+/* The + to add the page you're on: there on hover or keyboard focus, out of the
+   way otherwise. Not :focus-within, here and below: a clicked control keeps focus,
+   which would hold these open after the pointer leaves. */
 .pn-add {
   flex: none; display: grid; place-items: center; width: 20px; height: 20px;
   padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
   background: var(--bg-card); color: var(--text-secondary); cursor: pointer;
   opacity: 0; transition: opacity 0.12s ease;
 }
-.pn-group:hover .pn-add, .pn-group:focus-within .pn-add { opacity: 1; }
+.pn-group:hover .pn-add, .pn-group:has(:focus-visible) .pn-add,
+.pt-group:hover .pn-add, .pt-group:has(:focus-visible) .pn-add { opacity: 1; }
 .pn-add:hover:not([aria-disabled="true"]) { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 .pn-add[aria-disabled="true"] { cursor: not-allowed; color: var(--text-faint); }
 
@@ -100,8 +103,8 @@ body[data-surface="panel"] .view { padding-top: var(--space-1); }
   padding: 0; border: 0; border-radius: var(--radius-sm);
   background: none; color: var(--text-secondary); cursor: pointer; opacity: 0;
 }
-.pn-group:hover .pn-menu-btn, .pn-group:focus-within .pn-menu-btn,
-.pt-group:hover .pn-menu-btn, .pt-group:focus-within .pn-menu-btn,
+.pn-group:hover .pn-menu-btn, .pn-group:has(:focus-visible) .pn-menu-btn,
+.pt-group:hover .pn-menu-btn, .pt-group:has(:focus-visible) .pn-menu-btn,
 .pn-menu-btn[aria-expanded="true"], .is-archived .pn-menu-btn { opacity: 1; }
 .pn-menu-btn:hover, .pn-menu-btn[aria-expanded="true"] { background: var(--bg-hover); color: var(--text-primary); }
 
@@ -150,8 +153,8 @@ body[data-surface="panel"]:has(#p-drop:not([hidden], .is-top)) .app { height: ca
   }
 }
 
-.is-archived:not(:hover, :focus-within) :is(.pn-name, .pt-name) { color: var(--text-tertiary); }
-.is-archived:not(:hover, :focus-within) .pt-sw { opacity: 0.5; }
+.is-archived:not(:hover, :has(:focus-visible)) :is(.pn-name, .pt-name) { color: var(--text-tertiary); }
+.is-archived:not(:hover, :has(:focus-visible)) .pt-sw { opacity: 0.5; }
 
 /* Clock over status word, right-aligned. */
 .pn-time { margin-left: auto; flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
@@ -274,9 +277,9 @@ body[data-surface="panel"] .pn-icon.is-fading {
   border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary);
   cursor: pointer; opacity: 0;
 }
-.pt-group:hover .pt-page, .pt-group:focus-within .pt-page { opacity: 1; }
+.pt-group:hover .pt-page, .pt-group:has(:focus-visible) .pt-page { opacity: 1; }
 .pt-page:hover { background: var(--bg-hover); color: var(--text-primary); }
-.pt-group:not(:hover):not(:focus-within) .pn-add { width: 0; border-width: 0; overflow: hidden; }
+.pt-group:not(:hover):not(:has(:focus-visible)) .pn-add { width: 0; border-width: 0; overflow: hidden; }
 .pt-clock { flex: none; min-width: 48px; text-align: right; font-size: var(--text-xs); }
 .pt-clock.dep-short[data-kind="none"], .pt-clock[data-visit-as] { color: var(--text-tertiary); }
 .pt-clock[data-visit-as][data-kind="idle"] { color: var(--status-idle); }
@@ -298,7 +301,7 @@ body[data-surface="panel"] .pn-icon.is-fading {
   border-left: 1px solid var(--text-faint); pointer-events: none;
 }
 /* The pointed-at row gets a stronger fill and a bar on its left edge. */
-.pt-tab:hover, .pt-tab:focus-within { background: var(--border-strong); box-shadow: inset 2px 0 0 var(--text-secondary); }
+.pt-tab:hover, .pt-tab:has(:focus-visible) { background: var(--row-hover); box-shadow: inset 2px 0 0 var(--text-secondary); }
 .pt-tab.is-next { background: var(--accent-soft); }
 .pt-fav { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
 .pt-fav img, .pt-fav .pn-letter { width: 16px; height: 16px; font-size: 11px; }
@@ -307,7 +310,7 @@ body[data-surface="panel"] .pn-icon.is-fading {
   font: inherit; color: var(--text-primary); text-align: left;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.pt-tab:active { background: var(--border-strong); }
+.pt-tab:active { background: var(--row-hover); }
 .pt-tab.is-opened { background: color-mix(in srgb, var(--g) 22%, transparent); box-shadow: inset 2px 0 0 var(--g); }
 .pt-opened { display: none; flex: none; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: color-mix(in srgb, var(--g) 35%, var(--text-primary)); }
 .pt-tab.is-opened .pt-opened, .pt-tab.is-fading .pt-opened { display: inline; }
@@ -332,7 +335,7 @@ body[data-surface="panel"] .pt-tab.is-fading .pt-opened {
   display: flex; gap: 2px; padding-left: var(--space-1); background: var(--bg-hover);
   opacity: 0; pointer-events: none;
 }
-.pt-tab:hover .pt-acts, .pt-tab:focus-within .pt-acts { opacity: 1; pointer-events: auto; }
+.pt-tab:hover .pt-acts, .pt-tab:has(:focus-visible) .pt-acts { opacity: 1; pointer-events: auto; }
 .pt-acts button {
   width: 18px; height: 18px; display: grid; place-items: center; padding: 0;
   border: 0; border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-secondary); cursor: pointer;
