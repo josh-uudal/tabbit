@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-20
+
+The side panel, light theme and updated group controls are now available in the
+[installable ZIP](https://github.com/josh-uudal/tabbit/releases/tag/v0.5.1).
+Each push to `main` publishes one release covering all its commits.
+
 ### Added
 - **Side panel group order.** Choose *My order* in the panel's View menu, then
   drag a group by its name, press Alt + ↑ or ↓, or pick *Move up* or *Move

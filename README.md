@@ -11,13 +11,8 @@ simple version: one list, with no deadlines, reminders or notes.
 
 Tabbit isn't on the Chrome Web Store, so it runs as an unpacked extension.
 
-1. **Get the code**: download or clone this repo to a folder you'll keep
-   (the browser loads it from disk, so don't delete it after installing):
-   ```bash
-   git clone https://github.com/josh-uudal/tabbit.git
-   ```
-2. **Check the icons**: make sure `icons/` contains `icon16.png`, `icon48.png`,
-   and `icon128.png`. Any placeholders work (e.g. [favicon.io](https://favicon.io/)).
+1. [Download the latest tabbit.zip](https://github.com/josh-uudal/tabbit/releases/latest/download/tabbit.zip).
+2. Unzip it into a folder you'll keep. The browser loads Tabbit from that folder.
 3. **Open the extensions page** in a Chromium browser:
    - Chrome: `chrome://extensions`
    - Brave: `brave://extensions`
@@ -157,6 +152,13 @@ no build step, so what you read is what runs.
   disconnected and it behaves identically.
 
 ---
+
+## Releases
+
+Each push to `main` publishes one [GitHub release](https://github.com/josh-uudal/tabbit/releases).
+The ZIP contains the extension at the final commit. The notes list the commits in the push.
+The source manifest sets the major and minor version. The Release workflow uses its run
+number as the patch version in the ZIP and tag. Retry a failed run in GitHub Actions.
 
 ## License
 
