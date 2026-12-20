@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+# Keep separate pushes queued, even when several arrive during a release.
+concurrency:
+  group: main-releases
+  queue: max
+
+jobs:
+  release:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build the ZIP at the pushed commit
+        id: build
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          version=$(python3 scripts/package_release.py "$GITHUB_RUN_NUMBER" "$BEFORE" "$RUNNER_TEMP")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Publish one release for the entire push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          asset="$RUNNER_TEMP/tabbit.zip"
+          # A retry keeps its run number. Never replace a different commit's tag.
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            test "$(git rev-list -1 "$tag")" = "$GITHUB_SHA"
+          fi
+          # An older run finishing late must not roll back the download link.
+          latest=true
+          highest=$( { git tag --list 'v[0-9]*'; echo "$tag"; } | sort -V | tail -1)
+          if [[ "$highest" != "$tag" ]]; then
+            latest=false
+          fi
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" == true ]]; then
+              gh release upload "$tag" "$asset" --clobber
+              gh release edit "$tag" --draft=false --latest="$latest" --target "$GITHUB_SHA"
+            fi
+          else
+            gh release create "$tag" "$asset" --target "$GITHUB_SHA" --latest="$latest" \
+              --title "Tabbit $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
