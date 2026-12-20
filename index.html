@@ -8,6 +8,7 @@
 <!-- The site's home page, served by GitHub Pages from the repo root. Made-up content in the screens. Ideas borrowed from getstackboard.com/features:
      each section shows the feature as live HTML, cards carry their shortcut, and demo
      details are concrete. Colors and fonts come from tokens.css. -->
+<link rel="icon" href="./icons/icon48.png">
 <link rel="stylesheet" href="./config/tokens.css">
 <style>
 /* ds-allow-hardcode:start: standalone mockup; sizes are page layout, colors all come from tokens.css */
@@ -33,7 +34,7 @@ kbd {
 .nav { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg-base) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
 .nav .wrap { display: flex; align-items: center; gap: 24px; height: 64px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 18px; text-decoration: none; }
-.brand-mark { font: 900 22px/1 var(--font-display); color: var(--accent); }
+.brand img { width: 28px; height: 28px; }
 .nav-links { display: flex; gap: 4px; margin-left: auto; }
 .nav-links a { text-decoration: none; color: var(--text-secondary); font-size: 15px; padding: 10px 12px; border-radius: var(--radius-md); }
 .nav-links a:hover { color: var(--text-primary); background: var(--bg-surface); }
@@ -159,7 +160,7 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
 
 <nav class="nav" aria-label="Main">
   <div class="wrap">
-    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">T</span>Tabbit</a>
+    <a class="brand" href="./"><img src="./icons/icon48.png" alt="">Tabbit</a>
     <div class="nav-links">
       <a href="#save">Features</a>
       <a href="#install">Install</a>
@@ -325,7 +326,7 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
           <a class="btn btn-primary" href="https://github.com/josh-uudal/tabbit/archive/refs/heads/main.zip">Download Tabbit (.zip)</a>
           <a class="btn btn-ghost" href="https://github.com/josh-uudal/tabbit">See the code</a>
         </div>
-        <p class="sub lite-note">Only need the groups? <a href="https://github.com/josh-uudal/tabbit-lite">Tabbit Lite</a> is the simple version: one list, with no deadlines, reminders or notes.</p>
+        <p class="sub lite-note">Only need the groups? <a href="https://josh-uudal.github.io/tabbit-lite/">Tabbit Lite</a> is the simple version: one list, with no deadlines, reminders or notes.</p>
       </div>
       <ol class="steps">
         <li><b>Unzip it</b> into a folder you’ll keep. The browser loads Tabbit from that folder, so don’t delete it.</li>
@@ -346,7 +347,7 @@ footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; }
 
 </main>
 
-<footer><div class="wrap"><span>Tabbit · MIT license · the screens above use made-up groups</span><a href="https://github.com/josh-uudal/tabbit">GitHub</a><a href="https://github.com/josh-uudal/tabbit-lite">Tabbit Lite</a><a href="#free">Privacy</a></div></footer>
+<footer><div class="wrap"><span>Tabbit · MIT license · the screens above use made-up groups</span><a href="https://github.com/josh-uudal/tabbit">GitHub</a><a href="https://josh-uudal.github.io/tabbit-lite/">Tabbit Lite</a><a href="#free">Privacy</a></div></footer>
 
 <script>
 // Reminder modes: where four reminders land between "saved" and "due" (0-100%).

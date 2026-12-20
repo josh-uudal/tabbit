@@ -4,7 +4,7 @@ A browser extension for **saving groups of tabs** with color coding, deadlines,
 adaptive reminders, and previews. Each group is *saved*: its tabs are snapshotted
 and closed to free memory, then reopened on demand.
 
-Only need the groups? [Tabbit Lite](https://github.com/josh-uudal/tabbit-lite) is the
+Only need the groups? [Tabbit Lite](https://josh-uudal.github.io/tabbit-lite/) is the
 simple version: one list, with no deadlines, reminders or notes.
 
 ## Installation
