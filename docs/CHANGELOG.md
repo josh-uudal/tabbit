@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-22
+
 ### Added
 - **See which groups are pinned in the side panel.** Pinned groups show a small
   pin after their name, in both layouts.
