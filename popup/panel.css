@@ -80,6 +80,9 @@ body[data-surface="panel"] .view { padding-top: var(--space-1); }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
 }
 .pn-name:hover { text-decoration: underline; text-underline-offset: 2px; }
+/* Neutral, not amber: amber means act or due soon. */
+.pn-pin { flex: none; display: flex; color: var(--text-secondary); }
+.pn-pin svg { width: 13px; height: 13px; fill: currentColor; }
 .pn-count { flex: none; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-tertiary); }
 
 /* The + to add the page you're on: there on hover or keyboard focus, out of the

@@ -502,7 +502,18 @@ export async function run(chrome) {
   T("it stays open through a redraw", !!menuEl(), true);
   menuEl().querySelector('[data-action="pin"]').click(); await wait(400);
   T("picking Pin after it was pinned elsewhere leaves it pinned", pinnedNow(), true);
+
+  // A pinned group says so after its name, in both layouts.
+  const pinAfter = (sel) => {
+    const el = document.querySelector(`#groups [data-group-id="g-alpha"] ${sel}`)?.nextElementSibling;
+    return el?.classList.contains("pn-pin") ? el.getAttribute("aria-label") : null;
+  };
+  T("a pinned group has a pin after its name", pinAfter(".pn-name"), "Pinned");
+  document.querySelector('[data-panel-layout="tree"]').click(); await wait(100);
+  T("and in the tree", pinAfter(".pt-name"), "Pinned");
+  document.querySelector('[data-panel-layout="icons"]').click(); await wait(100);
   await setGroups(groups().map((g) => (g.id === "g-alpha" ? { ...g, pinned: false } : g)));
+  T("unpinned, the pin goes away", [!!rowOf("g-alpha"), pinAfter(".pn-name")], [true, null]);
 
   rowOf("g-alpha").querySelector(".pn-menu-btn").focus();
   rowOf("g-alpha").querySelector(".pn-menu-btn").click(); await wait(50);

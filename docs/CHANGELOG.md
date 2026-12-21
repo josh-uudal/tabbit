@@ -6,6 +6,13 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **See which groups are pinned in the side panel.** Pinned groups show a small
+  pin after their name, in both layouts.
+
+### Changed
+- **A clearer pin icon** in the group menus, matching the new marker.
+
 ## [0.5.1] - 2026-12-20
 
 The side panel, light theme and updated group controls are now available in the

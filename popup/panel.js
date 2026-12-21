@@ -762,7 +762,7 @@ function iconRow(g, ctx) {
   const done = g.tabs.filter((t) => t.done).length;
   count.textContent = g.deadline != null ? `${done}/${g.tabs.length}` : String(g.tabs.length);
 
-  line.append(name, count, addButton(g, ctx, row), menuButton(g, ctx), clockOf(g));
+  line.append(name, ...pinMark(g), count, addButton(g, ctx, row), menuButton(g, ctx), clockOf(g));
 
   const icons = document.createElement("div");
   icons.className = "pn-icons";
@@ -770,6 +770,22 @@ function iconRow(g, ctx) {
   row.append(line, icons);
   row.append(...doneSection(g, ctx, false));
   return row;
+}
+
+/**
+ * The pin after a pinned group's name. Only a marker: pinning is in the ⋯ menu.
+ * @param {import("../lib/models.js").TabGroup} g The group.
+ * @returns {HTMLElement[]} The marker, or nothing when the group isn't pinned.
+ */
+function pinMark(g) {
+  if (!g.pinned) return [];
+  const mark = document.createElement("span");
+  mark.className = "pn-pin";
+  mark.title = "Pinned";
+  mark.setAttribute("role", "img");
+  mark.setAttribute("aria-label", "Pinned");
+  mark.innerHTML = ACTION_ICONS.pin;
+  return [mark];
 }
 
 /**
@@ -1145,6 +1161,7 @@ function treeLine(g, isOpen, ctx) {
   const done = g.tabs.filter((t) => t.done).length;
   toggle.innerHTML = `<svg class="pt-chev" viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg><span class="pt-sw" aria-hidden="true"></span><span class="pt-name"></span><span class="pt-count"></span>`;
   toggle.querySelector(".pt-name").textContent = g.name;
+  toggle.querySelector(".pt-name").after(...pinMark(g));
   toggle.querySelector(".pt-count").textContent = g.deadline != null ? `${done}/${g.tabs.length}` : String(g.tabs.length);
   toggle.addEventListener("click", () => {
     const ids = new Set(query ? searchOpen : ctx.settings.panelOpenIds || []);
