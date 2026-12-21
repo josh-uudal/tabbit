@@ -122,17 +122,25 @@ both token files and they must be kept in sync.
 
 ## Commits
 
-Keep messages short and prefixed by type, so history is scannable:
+Use [Conventional Commits](https://www.conventionalcommits.org/), so history is scannable:
 
 ```
 feat: add expandable group detail to popup
-fix: skip reminders that fall in the past
+fix(panel): skip reminders that fall in the past
 docs: describe the saved-only model
 refactor: drop live persistence and tabGroups
-chore: bump manifest to 0.2.0
 ```
 
-Common types: `feat`, `fix`, `docs`, `refactor`, `style`, `chore`.
+- **Subject:** `type: what changed`, with an optional scope (`popup`,
+  `panel`, `options`, `site`). Plain words, lowercase after the colon, no
+  full stop, 72 characters at most.
+- **Types:** `feat`, `fix`, `docs`, `refactor`, `style`, `test`, `perf`,
+  `chore`. Add `!` after the type when a change breaks saved data or
+  settings.
+- **Body:** a blank line, then what changed and why, wrapped at about 72
+  characters. One bullet per change when there are several.
+- **One logical change per commit.**
+- Releases are committed as `Release vX.Y.Z`.
 
 ---
 
