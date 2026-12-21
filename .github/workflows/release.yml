@@ -3,6 +3,10 @@ name: Release
 on:
   push:
     branches: [main]
+    # A push that only touches docs publishes nothing. One other file is enough to release.
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
 
 permissions:
   contents: write
